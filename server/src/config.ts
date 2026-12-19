@@ -1,3 +1,4 @@
+import path from "node:path";
 import { z } from "zod";
 
 const ConfigSchema = z.object({
@@ -7,6 +8,14 @@ const ConfigSchema = z.object({
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+export function loadDotEnv() {
+    try {
+        process.loadEnvFile(path.resolve(import.meta.dirname, "../../.env"));
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const result = ConfigSchema.safeParse(env);

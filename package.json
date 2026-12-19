@@ -9,6 +9,7 @@
     },
     "scripts": {
         "dev": "npm run dev -w server",
+        "db:migrate": "npm run db:migrate -w server",
         "test": "npm test --workspaces --if-present",
         "typecheck": "npm run typecheck --workspaces --if-present"
     }
