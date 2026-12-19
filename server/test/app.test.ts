@@ -33,11 +33,17 @@ describe("app", () => {
 });
 
 describe("config", () => {
-    it("uses defaults when nothing is set", () => {
-        expect(loadConfig({})).toEqual({ NODE_ENV: "development", PORT: 3000 });
+    const DATABASE_URL = "postgres://hariat_app:pw@127.0.0.1:5432/hariat";
+
+    it("uses defaults for the optional settings", () => {
+        expect(loadConfig({ DATABASE_URL })).toEqual({ NODE_ENV: "development", PORT: 3000, DATABASE_URL });
+    });
+
+    it("requires DATABASE_URL", () => {
+        expect(() => loadConfig({})).toThrow(/DATABASE_URL/);
     });
 
     it("fails fast on a bad value", () => {
-        expect(() => loadConfig({ PORT: "not-a-port" })).toThrow(/PORT/);
+        expect(() => loadConfig({ PORT: "not-a-port", DATABASE_URL })).toThrow(/PORT/);
     });
 });
