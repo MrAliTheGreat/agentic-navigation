@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import cookieParser from "cookie-parser";
 import express from "express";
 import type { Pool } from "pg";
+import type { MapsProvider } from "./maps/provider";
 import { errorHandler, notFound } from "./http/errors";
+import { mapsRouter } from "./http/maps-routes";
 import { perIpRateLimit } from "./http/rate-limit";
 import { requireUser, sessionRouter } from "./http/session";
 
@@ -10,7 +12,6 @@ declare global {
     namespace Express {
         interface Request {
             id: string;
-            // Set by requireUser, so every route registered after it can rely on it.
             userId: string;
         }
     }
@@ -18,10 +19,11 @@ declare global {
 
 type AppOptions = {
     pool: Pool;
+    maps: MapsProvider;
     secureCookies?: boolean;
 };
 
-export function createApp({ pool, secureCookies = false }: AppOptions) {
+export function createApp({ pool, maps, secureCookies = false }: AppOptions) {
     const app = express();
     app.use(perIpRateLimit());
     app.use(express.json({ limit: "10kb" }));
@@ -36,6 +38,7 @@ export function createApp({ pool, secureCookies = false }: AppOptions) {
     });
     app.use("/api", sessionRouter(pool, secureCookies));
     app.use("/api", requireUser(pool));
+    app.use("/api", mapsRouter(maps));
     app.use(notFound);
     app.use(errorHandler);
 

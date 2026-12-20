@@ -3,10 +3,11 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
+import { createFakeMapsProvider } from "../src/maps/fake";
 
 describe("app", () => {
     // These routes never query the database, and pg only connects on the first query.
-    const app = createApp({ pool: new pg.Pool() });
+    const app = createApp({ pool: new pg.Pool(), maps: createFakeMapsProvider() });
 
     it("answers the health check with a request id", async () => {
         const res = await request(app).get("/api/health");
@@ -37,7 +38,7 @@ describe("app", () => {
 describe("rate limit", () => {
     it("returns 429 after 100 requests a minute from one IP", async () => {
         // A fresh app, so the other tests' requests don't count.
-        const app = createApp({ pool: new pg.Pool() });
+        const app = createApp({ pool: new pg.Pool(), maps: createFakeMapsProvider() });
         for (let i = 0; i < 100; i++) {
             expect((await request(app).get("/api/health")).status).toBe(200);
         }

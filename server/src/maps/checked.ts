@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type LatLng, MapsError, type MapsProvider, type Place, type Route } from "./provider";
 
-const LatLngSchema: z.ZodType<LatLng> = z.object({
+export const LatLngSchema: z.ZodType<LatLng> = z.object({
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
 });
