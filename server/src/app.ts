@@ -3,6 +3,7 @@ import cookieParser from "cookie-parser";
 import express from "express";
 import type { Pool } from "pg";
 import { errorHandler, notFound } from "./http/errors";
+import { perIpRateLimit } from "./http/rate-limit";
 import { requireUser, sessionRouter } from "./http/session";
 
 declare global {
@@ -22,6 +23,7 @@ type AppOptions = {
 
 export function createApp({ pool, secureCookies = false }: AppOptions) {
     const app = express();
+    app.use(perIpRateLimit());
     app.use(express.json({ limit: "10kb" }));
     app.use(cookieParser());
     app.use((req, res, next) => {

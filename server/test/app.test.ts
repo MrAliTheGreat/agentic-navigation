@@ -34,6 +34,22 @@ describe("app", () => {
     });
 });
 
+describe("rate limit", () => {
+    it("returns 429 after 100 requests a minute from one IP", async () => {
+        // A fresh app, so the other tests' requests don't count.
+        const app = createApp({ pool: new pg.Pool() });
+        for (let i = 0; i < 100; i++) {
+            expect((await request(app).get("/api/health")).status).toBe(200);
+        }
+
+        const res = await request(app).get("/api/health");
+
+        expect(res.status).toBe(429);
+        expect(res.body.error.code).toBe("RATE_LIMITED");
+        expect(res.headers["ratelimit-policy"]).toBeDefined();
+    });
+});
+
 describe("config", () => {
     const DATABASE_URL = "postgres://hariat_app:pw@127.0.0.1:5432/hariat";
 
