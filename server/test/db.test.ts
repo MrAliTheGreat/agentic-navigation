@@ -126,3 +126,55 @@ describe("trips", () => {
         await expect(insertStop(tripId, 0)).rejects.toMatchObject({ code: "23505" });
     });
 });
+
+describe("preferences and idempotency keys", () => {
+    let userId: string;
+
+    beforeEach(async () => {
+        const result = await app.query("INSERT INTO users DEFAULT VALUES RETURNING id");
+        userId = result.rows[0].id;
+    });
+
+    afterEach(async () => {
+        await app.query("DELETE FROM users WHERE id = $1", [userId]);
+    });
+
+    async function insertKey(key: string) {
+        await app.query(
+            `INSERT INTO idempotency_keys (user_id, key, request_hash, response_status, response_body)
+             VALUES ($1, $2, sha256('request'), 201, '{}')`,
+            [userId, key],
+        );
+    }
+
+    it("deleting a user deletes their preferences and idempotency keys", async () => {
+        await app.query(
+            `INSERT INTO preferences (user_id, key, value) VALUES ($1, 'avoid_tolls', 'true')`,
+            [userId],
+        );
+        await insertKey("key-1");
+
+        await app.query("DELETE FROM users WHERE id = $1", [userId]);
+
+        const preferences = await app.query("SELECT 1 FROM preferences WHERE user_id = $1", [userId]);
+        const keys = await app.query("SELECT 1 FROM idempotency_keys WHERE user_id = $1", [userId]);
+        expect(preferences.rowCount).toBe(0);
+        expect(keys.rowCount).toBe(0);
+    });
+
+    // Step 5 relies on this: a second request with the same key fails to insert, so its work is rolled back.
+    it("rejects the same idempotency key twice for one user", async () => {
+        await insertKey("key-1");
+        await expect(insertKey("key-1")).rejects.toMatchObject({ code: "23505" });
+    });
+});
+
+describe("evaluation events", () => {
+    it("rejects an unknown outcome", async () => {
+        const insert = app.query(
+            `INSERT INTO evaluation_events (source, conversation_id, prompt_version, model, latency_ms, outcome)
+             VALUES ('live', gen_random_uuid(), 'planner.v1', 'test-model', 120, 'success')`,
+        );
+        await expect(insert).rejects.toMatchObject({ code: "23514" });
+    });
+});
