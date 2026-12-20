@@ -30,3 +30,13 @@ export async function refreshSession(pool: Pool, token: string) {
     const row = result.rows[0];
     return row ? { userId: row.user_id as string, expiresAt: row.expires_at as Date } : null;
 }
+
+// Read-only lookup for every protected request. Only POST /api/session extends the expiry.
+export async function findSession(pool: Pool, token: string) {
+    const result = await pool.query(
+        "SELECT user_id FROM sessions WHERE token_hash = $1 AND expires_at > now()",
+        [hashToken(token)],
+    );
+    const row = result.rows[0];
+    return row ? { userId: row.user_id as string } : null;
+}

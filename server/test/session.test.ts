@@ -67,3 +67,42 @@ describe("POST /api/session", () => {
         expect(res.get("Set-Cookie")?.[0].split(";")[0]).not.toBe(cookie);
     });
 });
+
+describe("requireUser", () => {
+    // No protected route exists yet, so this path stands in for one.
+    const protectedPath = "/api/not-a-route";
+
+    it("rejects a request with no cookie with 401", async () => {
+        const res = await request(app).get(protectedPath);
+        expect(res.status).toBe(401);
+        expect(res.body.error.code).toBe("UNAUTHENTICATED");
+    });
+
+    it("rejects an unknown session with 401", async () => {
+        const res = await request(app).get(protectedPath).set("Cookie", "sid=made-up");
+        expect(res.status).toBe(401);
+    });
+
+    it("rejects an expired session with 401", async () => {
+        const { cookie } = await newSession();
+        const token = cookie.slice("sid=".length);
+        await pool.query("UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE token_hash = $1", [
+            hashToken(token),
+        ]);
+
+        const res = await request(app).get(protectedPath).set("Cookie", cookie);
+        expect(res.status).toBe(401);
+    });
+
+    it("lets a valid session through", async () => {
+        const { cookie } = await newSession();
+        const res = await request(app).get(protectedPath).set("Cookie", cookie);
+        // Past the check, the request reaches the 404 handler.
+        expect(res.status).toBe(404);
+    });
+
+    it("leaves the health check open", async () => {
+        const res = await request(app).get("/api/health");
+        expect(res.status).toBe(200);
+    });
+});

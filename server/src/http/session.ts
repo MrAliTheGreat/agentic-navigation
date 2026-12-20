@@ -1,6 +1,7 @@
-import { Router, type Response } from "express";
+import { type NextFunction, type Request, type Response, Router } from "express";
 import type { Pool } from "pg";
-import { createSession, refreshSession } from "../db/sessions";
+import { createSession, findSession, refreshSession } from "../db/sessions";
+import { HttpError } from "./errors";
 
 export const SESSION_COOKIE = "sid";
 
@@ -36,4 +37,17 @@ export function sessionRouter(pool: Pool, secureCookies: boolean) {
     });
 
     return router;
+}
+
+// Runs before every /api route registered after it. A route added later is protected by default.
+export function requireUser(pool: Pool) {
+    return async (req: Request, _res: Response, next: NextFunction) => {
+        const token = req.cookies[SESSION_COOKIE];
+        const session = typeof token === "string" ? await findSession(pool, token) : null;
+        if (!session) {
+            throw new HttpError(401, "UNAUTHENTICATED", "No valid session. Reload the page to start a new one.");
+        }
+        req.userId = session.userId;
+        next();
+    };
 }

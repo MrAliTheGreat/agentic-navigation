@@ -16,9 +16,9 @@ describe("app", () => {
     });
 
     it("returns 404 in the standard error shape", async () => {
-        const res = await request(app).get("/api/nope");
+        const res = await request(app).get("/nope");
         expect(res.status).toBe(404);
-        expect(res.body).toEqual({ error: { code: "NOT_FOUND", message: "No route for GET /api/nope" } });
+        expect(res.body).toEqual({ error: { code: "NOT_FOUND", message: "No route for GET /nope" } });
     });
 
     it("rejects malformed JSON with 400", async () => {

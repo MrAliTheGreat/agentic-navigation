@@ -3,12 +3,14 @@ import cookieParser from "cookie-parser";
 import express from "express";
 import type { Pool } from "pg";
 import { errorHandler, notFound } from "./http/errors";
-import { sessionRouter } from "./http/session";
+import { requireUser, sessionRouter } from "./http/session";
 
 declare global {
     namespace Express {
         interface Request {
             id: string;
+            // Set by requireUser, so every route registered after it can rely on it.
+            userId: string;
         }
     }
 }
@@ -31,6 +33,7 @@ export function createApp({ pool, secureCookies = false }: AppOptions) {
         res.json({ status: "ok" });
     });
     app.use("/api", sessionRouter(pool, secureCookies));
+    app.use("/api", requireUser(pool));
     app.use(notFound);
     app.use(errorHandler);
 
