@@ -1,11 +1,19 @@
 import path from "node:path";
 import { z } from "zod";
 
-const ConfigSchema = z.object({
-    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-    DATABASE_URL: z.url(),
-});
+const ConfigSchema = z
+    .object({
+        NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+        PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+        DATABASE_URL: z.url(),
+        MAPS_PROVIDER: z.enum(["fake", "google"]).default("fake"),
+        GOOGLE_CLOUD_PROJECT: z.string().min(1).optional(),
+        GOOGLE_MAPS_DAILY_LIMIT: z.coerce.number().int().min(1).default(150),
+    })
+    .refine((config) => config.MAPS_PROVIDER !== "google" || config.GOOGLE_CLOUD_PROJECT, {
+        message: "Required when MAPS_PROVIDER=google",
+        path: ["GOOGLE_CLOUD_PROJECT"],
+    });
 
 export type Config = z.infer<typeof ConfigSchema>;
 

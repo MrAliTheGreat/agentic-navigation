@@ -1,4 +1,4 @@
-import { encode } from "@googlemaps/polyline-codec";
+import polyline from "@googlemaps/polyline-codec";
 import { describe, expect, it, vi } from "vitest";
 import { computeGoogleRoute } from "../src/maps/google/routes";
 import type { GoogleClient } from "../src/maps/google/request";
@@ -19,7 +19,7 @@ const downtown = { lat: 47.5615, lng: -52.712 };
 const avalonMall = { lat: 47.5615, lng: -52.7545 };
 const farStop = { lat: 47.5363, lng: -52.7575 };
 const closeStop = { lat: 47.563, lng: -52.7085 };
-const line = encode([downtown, closeStop, avalonMall]);
+const line = polyline.encode([downtown, closeStop, avalonMall]);
 
 describe("computeGoogleRoute", () => {
     it("asks for a route without live traffic or Google's stop optimization, the cheapest tier", async () => {

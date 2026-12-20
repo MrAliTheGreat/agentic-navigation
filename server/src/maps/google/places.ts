@@ -1,4 +1,4 @@
-import { encode } from "@googlemaps/polyline-codec";
+import polyline from "@googlemaps/polyline-codec";
 import { z } from "zod";
 import { MapsError, type Place, type SearchPlacesInput } from "../provider";
 import { type GoogleClient, postGoogle } from "./request";
@@ -38,7 +38,7 @@ function requestBody({ text, near, alongPath, type }: SearchPlacesInput) {
         body.strictTypeFiltering = true;
     }
     if (alongPath && alongPath.length > 1) {
-        body.searchAlongRouteParameters = { polyline: { encodedPolyline: encode(alongPath) } };
+        body.searchAlongRouteParameters = { polyline: { encodedPolyline: polyline.encode(alongPath) } };
     } else if (near) {
         body.locationBias = { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: NEAR_RADIUS_M } };
     }

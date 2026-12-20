@@ -7,6 +7,7 @@ export type GoogleClient = {
     projectId: string;
     getAccessToken: () => Promise<string>;
     fetch?: typeof fetch;
+    countCall?: () => void;
 };
 
 type Attempt = { json: unknown } | { error: MapsError; retryable: boolean };
@@ -20,6 +21,7 @@ async function googleErrorMessage(response: Response) {
 }
 
 async function postOnce(client: GoogleClient, url: string, fieldMask: string, body: unknown): Promise<Attempt> {
+    client.countCall?.();
     const token = await client.getAccessToken();
     let response: Response;
     try {

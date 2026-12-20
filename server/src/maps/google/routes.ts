@@ -1,4 +1,4 @@
-import { decode } from "@googlemaps/polyline-codec";
+import polyline from "@googlemaps/polyline-codec";
 import { z } from "zod";
 import { closestFirstOrder } from "../geo";
 import { type ComputeRouteInput, type LatLng, MapsError, type Route } from "../provider";
@@ -49,7 +49,7 @@ export async function computeGoogleRoute(client: GoogleClient, input: ComputeRou
         distanceM: Math.round(route.distanceMeters),
         durationS: Math.round(Number.parseFloat(route.duration)),
         // Google sends the route line compressed into a short string; decoding gives back the points.
-        path: decode(route.polyline.encodedPolyline).map(([lat, lng]) => ({ lat, lng })),
+        path: polyline.decode(route.polyline.encodedPolyline).map(([lat, lng]) => ({ lat, lng })),
         waypointOrder,
     };
 }

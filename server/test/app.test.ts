@@ -55,7 +55,18 @@ describe("config", () => {
     const DATABASE_URL = "postgres://hariat_app:pw@127.0.0.1:5432/hariat";
 
     it("uses defaults for the optional settings", () => {
-        expect(loadConfig({ DATABASE_URL })).toEqual({ NODE_ENV: "development", PORT: 3000, DATABASE_URL });
+        expect(loadConfig({ DATABASE_URL })).toEqual({
+            NODE_ENV: "development",
+            PORT: 3000,
+            DATABASE_URL,
+            MAPS_PROVIDER: "fake",
+            GOOGLE_MAPS_DAILY_LIMIT: 150,
+        });
+    });
+
+    it("requires GOOGLE_CLOUD_PROJECT for Google maps", () => {
+        expect(() => loadConfig({ DATABASE_URL, MAPS_PROVIDER: "google" })).toThrow(/GOOGLE_CLOUD_PROJECT/);
+        expect(loadConfig({ DATABASE_URL, MAPS_PROVIDER: "google", GOOGLE_CLOUD_PROJECT: "my-project" }).MAPS_PROVIDER).toBe("google");
     });
 
     it("requires DATABASE_URL", () => {
