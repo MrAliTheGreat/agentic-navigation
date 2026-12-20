@@ -6,6 +6,7 @@
         "dev": "tsx watch src/index.ts",
         "start": "tsx src/index.ts",
         "db:migrate": "tsx src/db/run-migrations.ts",
+        "smoke:google": "tsx scripts/smoke-google.ts",
         "test": "vitest run",
         "typecheck": "tsc --noEmit"
     },
