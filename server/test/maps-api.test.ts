@@ -4,6 +4,7 @@ import { createApp } from "../src/app";
 import { createPool } from "../src/db/pool";
 import { checkedMapsProvider } from "../src/maps/checked";
 import { createFakeMapsProvider, type FakeFaults } from "../src/maps/fake";
+import { MapsError, type MapsProvider } from "../src/maps/provider";
 import { testDatabaseUrl } from "./helpers/db";
 
 const pool = createPool(testDatabaseUrl("TEST_DATABASE_URL"));
@@ -92,5 +93,22 @@ describe("maps failures", () => {
         const res = await request(broken).post("/api/routes").send({ origin: downtown, destination: avalonMall }).set("Cookie", cookie);
         expect(res.status).toBe(504);
         expect(res.body.error.code).toBe("MAPS_TIMEOUT");
+    });
+});
+
+describe("no route", () => {
+    it("turns a missing route into 422", async () => {
+        const noRoute: MapsProvider = {
+            ...createFakeMapsProvider(),
+            computeRoute: async () => {
+                throw new MapsError("no_route", "No driving route connects these places.");
+            },
+        };
+        const res = await request(createApp({ pool, maps: noRoute }))
+            .post("/api/routes")
+            .send({ origin: downtown, destination: avalonMall })
+            .set("Cookie", cookie);
+        expect(res.status).toBe(422);
+        expect(res.body.error.code).toBe("NO_ROUTE");
     });
 });

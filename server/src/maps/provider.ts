@@ -37,7 +37,7 @@ export interface MapsProvider {
     computeRoute(input: ComputeRouteInput): Promise<Route>;
 }
 
-export type MapsErrorKind = "timeout" | "unavailable" | "bad_response";
+export type MapsErrorKind = "timeout" | "unavailable" | "bad_response" | "no_route";
 
 export class MapsError extends Error {
     kind: MapsErrorKind;

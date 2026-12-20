@@ -1,6 +1,6 @@
 import { STJOHNS_PLACES } from "./fixtures/stjohns";
-import { distanceM, distanceToPathM } from "./geo";
-import { type ComputeRouteInput, type LatLng, MapsError, type MapsProvider, type Place, type Route, type SearchPlacesInput } from "./provider";
+import { closestFirstOrder, distanceM, distanceToPathM } from "./geo";
+import { type ComputeRouteInput, MapsError, type MapsProvider, type Place, type Route, type SearchPlacesInput } from "./provider";
 
 const SPEED_MPS = 40 / 3.6;
 const MAX_RESULTS = 5;
@@ -16,19 +16,6 @@ function words(text: string) {
 function matchScore(queryWords: string[], place: Place) {
     const placeWords = new Set(words(`${place.name} ${place.types.join(" ").replaceAll("_", " ")}`));
     return queryWords.filter((word) => placeWords.has(word)).length;
-}
-
-function closestFirstOrder(start: LatLng, stops: LatLng[]) {
-    const remaining = stops.map((_, index) => index);
-    const order: number[] = [];
-    let current = start;
-    while (remaining.length > 0) {
-        remaining.sort((a, b) => distanceM(current, stops[a]) - distanceM(current, stops[b]));
-        const next = remaining.shift()!;
-        order.push(next);
-        current = stops[next];
-    }
-    return order;
 }
 
 export type Fault = "timeout" | "error" | "malformed";

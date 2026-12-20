@@ -27,3 +27,23 @@ export function distanceToPathM(point: LatLng, path: LatLng[]) {
     }
     return best;
 }
+
+// Visits the closest remaining stop each time and returns the order as indexes into stops.
+// Done here rather than by Google, whose own stop-order optimization bills every route call at the Pro rate.
+export function closestFirstOrder(start: LatLng, stops: LatLng[]) {
+    const order: number[] = [];
+    let current = start;
+
+    while (order.length < stops.length) {
+        let closest = -1;
+        for (let i = 0; i < stops.length; i++) {
+            if (order.includes(i)) continue;
+            if (closest === -1 || distanceM(current, stops[i]) < distanceM(current, stops[closest])) {
+                closest = i;
+            }
+        }
+        order.push(closest);
+        current = stops[closest];
+    }
+    return order;
+}
