@@ -1,30 +1,11 @@
-import type { Pool } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadDotEnv } from "../src/config";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrate } from "../src/db/migrate";
 import { createPool } from "../src/db/pool";
 import { purgeExpired } from "../src/db/purge";
-
-loadDotEnv();
-
-// Tests may delete data, so they refuse any database whose name doesn't end in _test.
-function testDatabaseUrl(name: string) {
-    const url = process.env[name];
-    if (!url) throw new Error(`${name} is not set. Add it to .env.`);
-    if (!new URL(url).pathname.endsWith("_test")) {
-        throw new Error(`${name} must point to a database whose name ends in _test`);
-    }
-    return url;
-}
+import { testDatabaseUrl } from "./helpers/db";
 
 const ownerUrl = testDatabaseUrl("TEST_DATABASE_OWNER_URL");
-const appUrl = testDatabaseUrl("TEST_DATABASE_URL");
-let app: Pool;
-
-beforeAll(async () => {
-    await migrate(ownerUrl);
-    app = createPool(appUrl);
-});
+const app = createPool(testDatabaseUrl("TEST_DATABASE_URL"));
 
 afterAll(async () => {
     await app.end();

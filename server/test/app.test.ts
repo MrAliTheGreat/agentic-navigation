@@ -1,10 +1,12 @@
+import pg from "pg";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
 
 describe("app", () => {
-    const app = createApp();
+    // These routes never query the database, and pg only connects on the first query.
+    const app = createApp({ pool: new pg.Pool() });
 
     it("answers the health check with a request id", async () => {
         const res = await request(app).get("/api/health");

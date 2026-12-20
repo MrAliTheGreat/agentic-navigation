@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import cookieParser from "cookie-parser";
 import express from "express";
+import type { Pool } from "pg";
 import { errorHandler, notFound } from "./http/errors";
+import { sessionRouter } from "./http/session";
 
 declare global {
     namespace Express {
@@ -10,9 +13,15 @@ declare global {
     }
 }
 
-export function createApp() {
+type AppOptions = {
+    pool: Pool;
+    secureCookies?: boolean;
+};
+
+export function createApp({ pool, secureCookies = false }: AppOptions) {
     const app = express();
     app.use(express.json({ limit: "10kb" }));
+    app.use(cookieParser());
     app.use((req, res, next) => {
         req.id = randomUUID();
         res.setHeader("X-Request-Id", req.id);
@@ -21,6 +30,7 @@ export function createApp() {
     app.get("/api/health", (_req, res) => {
         res.json({ status: "ok" });
     });
+    app.use("/api", sessionRouter(pool, secureCookies));
     app.use(notFound);
     app.use(errorHandler);
 

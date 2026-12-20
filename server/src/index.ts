@@ -17,6 +17,6 @@ setInterval(() => {
 
 const HOST = "127.0.0.1";
 
-createApp().listen(config.PORT, HOST, () => {
+createApp({ pool, secureCookies: config.NODE_ENV === "production" }).listen(config.PORT, HOST, () => {
     console.log(`Server listening on http://${HOST}:${config.PORT}`);
 });
