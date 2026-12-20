@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { loadDotEnv } from "../src/config";
 import { migrate } from "../src/db/migrate";
 import { createPool } from "../src/db/pool";
+import { purgeExpired } from "../src/db/purge";
 
 loadDotEnv();
 
@@ -176,5 +177,71 @@ describe("evaluation events", () => {
              VALUES ('live', gen_random_uuid(), 'planner.v1', 'test-model', 120, 'success')`,
         );
         await expect(insert).rejects.toMatchObject({ code: "23514" });
+    });
+});
+
+describe("purge", () => {
+    async function insertUser(sessionExpiresIn: string) {
+        const result = await app.query("INSERT INTO users DEFAULT VALUES RETURNING id");
+        const userId = result.rows[0].id as string;
+        await app.query(
+            `INSERT INTO sessions (user_id, token_hash, expires_at)
+             VALUES ($1, sha256(gen_random_uuid()::text::bytea), now() + $2::interval)`,
+            [userId, sessionExpiresIn],
+        );
+        return userId;
+    }
+
+    async function insertTrip(userId: string, expiresIn: string) {
+        const result = await app.query(
+            `INSERT INTO trips (user_id, status, origin_label, distance_m, duration_s, expires_at)
+             VALUES ($1, 'confirmed', 'Current location', 1200, 300, now() + $2::interval)
+             RETURNING id`,
+            [userId, expiresIn],
+        );
+        return result.rows[0].id as string;
+    }
+
+    async function insertKey(userId: string, key: string, age: string) {
+        await app.query(
+            `INSERT INTO idempotency_keys (user_id, key, request_hash, response_status, response_body, created_at)
+             VALUES ($1, $2, sha256('request'), 201, '{}', now() - $3::interval)`,
+            [userId, key, age],
+        );
+    }
+
+    async function insertEvent(age: string) {
+        const result = await app.query(
+            `INSERT INTO evaluation_events (source, conversation_id, prompt_version, model, latency_ms, outcome, created_at)
+             VALUES ('live', gen_random_uuid(), 'planner.v1', 'test-model', 120, 'proposal', now() - $1::interval)
+             RETURNING id`,
+            [age],
+        );
+        return result.rows[0].id as string;
+    }
+
+    it("removes only expired rows", async () => {
+        const activeUser = await insertUser("1 day");
+        const expiredUser = await insertUser("-1 minute");
+        const freshTrip = await insertTrip(activeUser, "1 day");
+        const expiredTrip = await insertTrip(activeUser, "-1 minute");
+        await insertKey(activeUser, "fresh", "1 hour");
+        await insertKey(activeUser, "old", "25 hours");
+        const freshEvent = await insertEvent("1 day");
+        const oldEvent = await insertEvent("15 days");
+
+        await purgeExpired(app);
+
+        const users = await app.query("SELECT id FROM users WHERE id = ANY($1)", [[activeUser, expiredUser]]);
+        const trips = await app.query("SELECT id FROM trips WHERE id = ANY($1)", [[freshTrip, expiredTrip]]);
+        const keys = await app.query("SELECT key FROM idempotency_keys WHERE user_id = $1", [activeUser]);
+        const events = await app.query("SELECT id FROM evaluation_events WHERE id = ANY($1)", [[freshEvent, oldEvent]]);
+        expect(users.rows).toEqual([{ id: activeUser }]);
+        expect(trips.rows).toEqual([{ id: freshTrip }]);
+        expect(keys.rows).toEqual([{ key: "fresh" }]);
+        expect(events.rows).toEqual([{ id: freshEvent }]);
+
+        await app.query("DELETE FROM users WHERE id = $1", [activeUser]);
+        await app.query("DELETE FROM evaluation_events WHERE id = $1", [freshEvent]);
     });
 });

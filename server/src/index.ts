@@ -1,12 +1,19 @@
 import { createApp } from "./app";
 import { loadConfig, loadDotEnv } from "./config";
 import { createPool } from "./db/pool";
+import { purgeExpired } from "./db/purge";
 
 loadDotEnv();
 const config = loadConfig();
 const pool = createPool(config.DATABASE_URL);
 
 await pool.query("SELECT 1");
+
+const ONE_HOUR_MS = 60 * 60 * 1000;
+await purgeExpired(pool);
+setInterval(() => {
+    purgeExpired(pool).catch((err) => console.error("Retention purge failed:", err));
+}, ONE_HOUR_MS);
 
 const HOST = "127.0.0.1";
 
