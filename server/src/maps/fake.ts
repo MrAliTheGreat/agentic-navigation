@@ -1,6 +1,6 @@
 import { STJOHNS_PLACES } from "./fixtures/stjohns";
 import { distanceM, distanceToPathM } from "./geo";
-import type { ComputeRouteInput, LatLng, MapsProvider, Place, SearchPlacesInput } from "./provider";
+import { type ComputeRouteInput, type LatLng, MapsError, type MapsProvider, type Place, type Route, type SearchPlacesInput } from "./provider";
 
 const SPEED_MPS = 40 / 3.6;
 const MAX_RESULTS = 5;
@@ -31,11 +31,34 @@ function closestFirstOrder(start: LatLng, stops: LatLng[]) {
     return order;
 }
 
-export function createFakeMapsProvider(): MapsProvider {
+export type Fault = "timeout" | "error" | "malformed";
+// "first" breaks only the first call, so a retry can recover. "all" breaks every call, like an outage.
+export type FaultPlan = { kind: Fault; calls: "first" | "all" };
+export type FakeFaults = { searchPlaces?: FaultPlan; computeRoute?: FaultPlan };
+
+function activeFault(plan: FaultPlan | undefined, callNumber: number) {
+    if (!plan) return null;
+    return plan.calls === "all" || callNumber === 1 ? plan.kind : null;
+}
+
+function throwIfFailing(fault: Fault | null) {
+    if (fault === "timeout") throw new MapsError("timeout", "The maps provider timed out.");
+    if (fault === "error") throw new MapsError("unavailable", "The maps provider is unavailable.");
+}
+
+export function createFakeMapsProvider(faults: FakeFaults = {}): MapsProvider {
+    let searchCalls = 0;
+    let routeCalls = 0;
+
     return {
         simulated: true,
 
         async searchPlaces({ text, near, alongPath, type }: SearchPlacesInput) {
+            const fault = activeFault(faults.searchPlaces, ++searchCalls);
+            throwIfFailing(fault);
+            // Broken on purpose: required fields are missing.
+            if (fault === "malformed") return [{ name: "Broken place" }] as unknown as Place[];
+
             const queryWords = words(text).filter((word) => word.length >= 3 && !IGNORED_WORDS.has(word));
             const onPath = alongPath && alongPath.length > 0 ? alongPath : null;
             const closeness = (place: Place) => {
@@ -54,6 +77,11 @@ export function createFakeMapsProvider(): MapsProvider {
         },
 
         async computeRoute({ origin, destination, intermediates, optimizeOrder }: ComputeRouteInput) {
+            const fault = activeFault(faults.computeRoute, ++routeCalls);
+            throwIfFailing(fault);
+            // Broken on purpose: a negative distance and no path.
+            if (fault === "malformed") return { distanceM: -1, durationS: 0, path: [], waypointOrder: [] } as Route;
+
             const waypointOrder = optimizeOrder ? closestFirstOrder(origin, intermediates) : intermediates.map((_, index) => index);
             const path = [origin, ...waypointOrder.map((index) => intermediates[index]), destination];
 

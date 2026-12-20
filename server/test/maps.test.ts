@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { checkedMapsProvider } from "../src/maps/checked";
 import { createFakeMapsProvider } from "../src/maps/fake";
 import { distanceM, distanceToPathM } from "../src/maps/geo";
+import { MapsError, type MapsProvider } from "../src/maps/provider";
 
 const maps = createFakeMapsProvider();
 const downtown = { lat: 47.5615, lng: -52.712 };
@@ -85,5 +87,57 @@ describe("fake computeRoute", () => {
         expect(kept.waypointOrder).toEqual([0, 1]);
         expect(optimized.waypointOrder).toEqual([1, 0]);
         expect(optimized.distanceM).toBeLessThan(kept.distanceM);
+    });
+});
+
+describe("fake faults", () => {
+    const input = { text: "pharmacy" };
+
+    it("fails only the first call with calls: first", async () => {
+        const broken = createFakeMapsProvider({ searchPlaces: { kind: "error", calls: "first" } });
+        await expect(broken.searchPlaces(input)).rejects.toMatchObject({ kind: "unavailable" });
+        expect(await broken.searchPlaces(input)).toHaveLength(3);
+    });
+
+    it("fails every call with calls: all", async () => {
+        const broken = createFakeMapsProvider({ searchPlaces: { kind: "error", calls: "all" } });
+        await expect(broken.searchPlaces(input)).rejects.toBeInstanceOf(MapsError);
+        await expect(broken.searchPlaces(input)).rejects.toBeInstanceOf(MapsError);
+    });
+
+    it("times out on demand", async () => {
+        const broken = createFakeMapsProvider({ computeRoute: { kind: "timeout", calls: "all" } });
+        const route = { origin: downtown, destination: avalonMall, intermediates: [], optimizeOrder: false };
+        await expect(broken.computeRoute(route)).rejects.toMatchObject({ kind: "timeout" });
+    });
+});
+
+describe("checkedMapsProvider", () => {
+    const route = { origin: downtown, destination: avalonMall, intermediates: [], optimizeOrder: false };
+
+    it("passes good results through unchanged", async () => {
+        const checked = checkedMapsProvider(maps);
+        expect(await checked.searchPlaces({ text: "pharmacy" })).toEqual(await maps.searchPlaces({ text: "pharmacy" }));
+        expect(await checked.computeRoute(route)).toEqual(await maps.computeRoute(route));
+    });
+
+    it("rejects malformed places", async () => {
+        const checked = checkedMapsProvider(createFakeMapsProvider({ searchPlaces: { kind: "malformed", calls: "all" } }));
+        await expect(checked.searchPlaces({ text: "pharmacy" })).rejects.toMatchObject({ kind: "bad_response" });
+    });
+
+    it("rejects a malformed route", async () => {
+        const checked = checkedMapsProvider(createFakeMapsProvider({ computeRoute: { kind: "malformed", calls: "all" } }));
+        await expect(checked.computeRoute(route)).rejects.toMatchObject({ kind: "bad_response" });
+    });
+
+    it("rejects a route that skips a requested stop", async () => {
+        const skipsAStop: MapsProvider = {
+            ...maps,
+            computeRoute: async () => ({ distanceM: 100, durationS: 10, path: [downtown, avalonMall], waypointOrder: [0] }),
+        };
+        const checked = checkedMapsProvider(skipsAStop);
+        const twoStops = { ...route, intermediates: [downtown, avalonMall] };
+        await expect(checked.computeRoute(twoStops)).rejects.toMatchObject({ kind: "bad_response" });
     });
 });

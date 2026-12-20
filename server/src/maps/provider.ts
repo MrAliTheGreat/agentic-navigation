@@ -36,3 +36,14 @@ export interface MapsProvider {
     searchPlaces(input: SearchPlacesInput): Promise<Place[]>;
     computeRoute(input: ComputeRouteInput): Promise<Route>;
 }
+
+export type MapsErrorKind = "timeout" | "unavailable" | "bad_response";
+
+export class MapsError extends Error {
+    kind: MapsErrorKind;
+
+    constructor(kind: MapsErrorKind, message: string) {
+        super(message);
+        this.kind = kind;
+    }
+}
