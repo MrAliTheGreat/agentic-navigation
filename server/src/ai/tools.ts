@@ -1,24 +1,9 @@
 import { z } from "zod";
 import { closestFirst } from "../maps/geo";
 import { type LatLng, MapsError, type MapsProvider, type Place } from "../maps/provider";
-import { type Conversation, type FoundRoute, addPlace, addRoute, findPlace, findRoute } from "./conversations";
+import { type Conversation, addPlace, addRoute, findPlace, findRoute } from "./conversations";
 import type { ToolCall } from "./model";
-
-// Rough minutes spent at each kind of place. Fixed guesses, not real data, and labelled that way wherever they're shown.
-const STOP_MINUTES = {
-    gas_station: 5,
-    electric_vehicle_charging_station: 30,
-    pharmacy: 10,
-    cafe: 15,
-    coffee_shop: 10,
-    restaurant: 45,
-    grocery_store: 25,
-    supermarket: 30,
-    convenience_store: 5,
-    shopping_mall: 45,
-    bank: 10,
-    post_office: 10,
-};
+import { type DraftTrip, STOP_MINUTES } from "./schedule";
 
 export type ToolContext = {
     maps: MapsProvider;
@@ -32,7 +17,7 @@ export type ToolOutcome =
     | { kind: "invalid" | "failed"; message: string }
     // These two end the model's turn: a question for the user, or a finished plan.
     | { kind: "ask"; question: string; options: { ref: string; place: Place }[] }
-    | { kind: "save"; route: FoundRoute; request: z.output<typeof SaveArgs> };
+    | { kind: "save"; trip: DraftTrip; unverified: string[] };
 
 class ToolError extends Error {
     kind: "invalid" | "failed";
@@ -70,6 +55,12 @@ function showPlaces({ conversation }: ToolContext, places: Place[]): ToolOutcome
         untrusted_description: place.description?.slice(0, 300),
     }));
     return { kind: "ok", result: { places: shown } };
+}
+
+// Used for a stop when the model didn't say how long it takes.
+function typicalMinutes(place: Place) {
+    const known = Object.entries(STOP_MINUTES).find(([type]) => place.types.includes(type));
+    return known ? known[1] : 10;
 }
 
 const Ref = z.string().max(30);
@@ -158,13 +149,21 @@ const TOOLS: Record<string, Tool<any>> = {
         description: "Propose the finished trip to the user, who must confirm it before it's saved. Ends your turn.",
         args: SaveArgs,
         run: async (request, context) => {
-            const route = requireRoute(context, request.route_ref);
-            for (const { place_ref } of request.stop_minutes) {
-                if (!route.stops.includes(requirePlace(context, place_ref))) {
-                    throw new ToolError("invalid", `"${place_ref}" isn't a stop on ${request.route_ref}.`);
-                }
+            const { origin, stops, route } = requireRoute(context, request.route_ref);
+            const trip = {
+                origin,
+                route,
+                stops: stops.map((stop) => ({ ...stop, minutes: typicalMinutes(stop) })),
+                arriveBy: request.arrive_by,
+                arriveWithinMinutes: request.arrive_within_minutes,
+            };
+            for (const { place_ref, minutes } of request.stop_minutes) {
+                const place = requirePlace(context, place_ref);
+                const stop = trip.stops.find(({ id }) => id === place.id);
+                if (!stop) throw new ToolError("invalid", `"${place_ref}" isn't a stop on ${request.route_ref}.`);
+                stop.minutes = minutes;
             }
-            return { kind: "save", route, request };
+            return { kind: "save", trip, unverified: request.unverified };
         },
     }),
 };

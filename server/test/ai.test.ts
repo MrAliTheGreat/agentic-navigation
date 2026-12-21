@@ -150,12 +150,24 @@ describe("tools", () => {
         });
         expect(await run(context, "save_trip", { route_ref: "route:r1", arrive_by: "16:30" })).toMatchObject({
             kind: "save",
-            route: { stops: [{ name: "Avalon Mall" }] },
-            request: { route_ref: "route:r1", arrive_by: "16:30", unverified: [] },
+            trip: { stops: [{ name: "Avalon Mall" }], arriveBy: "16:30" },
+            unverified: [],
         });
         expect(await run(context, "save_trip", { route_ref: "route:r1", stop_minutes: [{ place_ref: "place:p9", minutes: 5 }] })).toMatchObject({
             kind: "invalid",
         });
+    });
+
+    it("uses the minutes given for a stop, or typical ones for that kind of place", async () => {
+        const context = newContext();
+        const gas = await find(context, "Harbourside Fuel");
+        const pharmacy = await find(context, "Topsail Pharmacy");
+        const mall = await find(context, "Avalon Mall");
+        await run(context, "compute_route", { stop_refs: [gas, pharmacy, mall], keep_order: true });
+
+        const outcome: any = await run(context, "save_trip", { route_ref: "route:r1", stop_minutes: [{ place_ref: pharmacy, minutes: 25 }] });
+
+        expect(outcome.trip.stops.map((stop: any) => stop.minutes)).toEqual([5, 25, 45]);
     });
 
     it("labels stop durations as estimates", async () => {
