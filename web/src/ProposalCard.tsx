@@ -6,7 +6,6 @@ export type Proposal = {
     simulated: boolean;
     trip: {
         id: string;
-        status: "proposed" | "confirmed";
         distanceM: number;
         durationS: number;
         stops: { name: string; location: LatLng; minutes: number }[];
@@ -21,9 +20,9 @@ export type Proposal = {
     unverified: string[];
 };
 
-type Props = { proposal: Proposal; busy: boolean; onConfirm: () => void; onAsk: (message: string) => void };
+type Props = { proposal: Proposal; confirmLabel: string; busy: boolean; onConfirm: () => void; onAsk: (message: string) => void };
 
-export function ProposalCard({ proposal, busy, onConfirm, onAsk }: Props) {
+export function ProposalCard({ proposal, confirmLabel, busy, onConfirm, onAsk }: Props) {
     const { trip, schedule, unverified, simulated } = proposal;
     const { deadline, minutesLate, alternatives } = schedule;
 
@@ -69,13 +68,9 @@ export function ProposalCard({ proposal, busy, onConfirm, onAsk }: Props) {
             </p>
             {simulated && <p className="note">Simulated places and route, not real data.</p>}
 
-            {trip.status === "confirmed" ? (
-                <p className="good">Trip confirmed and saved.</p>
-            ) : (
-                <button type="button" disabled={busy} onClick={onConfirm}>
-                    Confirm trip
-                </button>
-            )}
+            <button type="button" disabled={busy} onClick={onConfirm}>
+                {confirmLabel}
+            </button>
         </div>
     );
 }

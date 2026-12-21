@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Place } from "../../server/src/maps/provider";
+import { type CurrentTrip, CurrentTripSection } from "./CurrentTripSection";
 import { HistorySection } from "./HistorySection";
 import { MapView } from "./MapView";
 import { PlaceSearch } from "./PlaceSearch";
@@ -16,6 +17,7 @@ export function App() {
     const [latestRoute, setLatestRoute] = useState<PlannedRoute | null>(null);
     const [savedCount, setSavedCount] = useState(0);
     const [reply, setReply] = useState<PlanReply | null>(null);
+    const [currentTrip, setCurrentTrip] = useState<CurrentTrip | null>(null);
     // What the user asked the AI when it failed. It goes into the manual search, so they don't have to type it again.
     const [failedRequest, setFailedRequest] = useState("");
 
@@ -26,15 +28,40 @@ export function App() {
         setReply(null);
     }
 
-    const proposal = reply?.kind === "proposal" ? reply : null;
-    const onSaved = () => setSavedCount(savedCount + 1);
+    // Saving a manual plan and confirming an AI plan both end here.
+    function startTrip(trip: CurrentTrip) {
+        setCurrentTrip(trip);
+        setSavedCount(savedCount + 1);
+        setReply(null);
+        setStops([]);
+    }
+
+    function endTrip() {
+        setCurrentTrip(null);
+        setReply(null);
+    }
+
+    function tripOnMap() {
+        if (reply?.kind === "proposal") return { stops: reply.trip.stops, path: reply.path };
+        if (currentTrip && stops.length === 0) return currentTrip;
+        return { stops, path: planned?.route.path ?? null };
+    }
+    const onMap = tripOnMap();
 
     return (
         <div className="layout">
             <aside className="panel">
                 <h1>Agentic Navigation</h1>
                 <StartingPoint origin={origin} onChange={setOrigin} />
-                <PlannerSection origin={origin} reply={reply} onReply={setReply} onFallback={setFailedRequest} onSaved={onSaved} />
+                {currentTrip && <CurrentTripSection trip={currentTrip} onEnd={endTrip} />}
+                <PlannerSection
+                    origin={origin}
+                    currentTrip={currentTrip}
+                    reply={reply}
+                    onReply={setReply}
+                    onFallback={setFailedRequest}
+                    onConfirmed={startTrip}
+                />
                 <section>
                     <h2>Plan it yourself</h2>
                     <ol className="stops">
@@ -57,7 +84,6 @@ export function App() {
                     </ol>
                     {stops.length < MAX_STOPS && (
                         <PlaceSearch
-                            // A new key makes the search start again with the new text.
                             key={failedRequest}
                             initialText={failedRequest.slice(0, 200)}
                             label={stops.length === 0 ? "Where do you want to go?" : "Add a stop on the way"}
@@ -66,10 +92,10 @@ export function App() {
                         />
                     )}
                 </section>
-                <RouteSection origin={origin} stops={stops} planned={planned} onPlan={setLatestRoute} onSaved={onSaved} />
+                <RouteSection origin={origin} stops={stops} planned={planned} onPlan={setLatestRoute} onSaved={startTrip} />
                 <HistorySection savedCount={savedCount} />
             </aside>
-            <MapView origin={origin?.location ?? null} stops={proposal?.trip.stops ?? stops} path={proposal?.path ?? planned?.route.path ?? null} />
+            <MapView origin={origin?.location ?? null} stops={onMap.stops} path={onMap.path} />
         </div>
     );
 }

@@ -4,6 +4,7 @@ import { distanceText, durationText } from "./format";
 
 type SavedTrip = {
     id: string;
+    status: "confirmed" | "replaced";
     createdAt: string;
     distanceM: number;
     durationS: number;
@@ -50,6 +51,7 @@ export function HistorySection({ savedCount }: { savedCount: number }) {
                             >
                                 Delete
                             </button>
+                            {trip.status === "replaced" && <span className="note">You changed this trip later.</span>}
                             {names.length > 1 && <span className="note">via {names.slice(0, -1).join(", ")}</span>}
                             <span className="note">
                                 {new Date(trip.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })} ·{" "}
