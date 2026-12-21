@@ -7,6 +7,7 @@ import { errorHandler, notFound } from "./http/errors";
 import { mapsRouter } from "./http/maps-routes";
 import { perIpRateLimit } from "./http/rate-limit";
 import { requireUser, sessionRouter } from "./http/session";
+import { tripsRouter } from "./http/trips";
 
 declare global {
     namespace Express {
@@ -39,6 +40,7 @@ export function createApp({ pool, maps, secureCookies = false }: AppOptions) {
     app.use("/api", sessionRouter(pool, secureCookies));
     app.use("/api", requireUser(pool));
     app.use("/api", mapsRouter(maps));
+    app.use("/api", tripsRouter(pool));
     app.use(notFound);
     app.use(errorHandler);
 

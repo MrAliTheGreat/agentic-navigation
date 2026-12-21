@@ -1,0 +1,76 @@
+import type { Pool, PoolClient } from "pg";
+import { withTransaction } from "./pool";
+
+export type TripStop = {
+    category: string | null;
+    providerPlaceId: string;
+    name: string;
+    address: string | null;
+    lat: number;
+    lng: number;
+    dwellMin: number;
+};
+
+export type NewTrip = {
+    originLabel: string;
+    deadline: string | null;
+    distanceM: number;
+    durationS: number;
+    // In route order. The last stop is the destination.
+    stops: TripStop[];
+};
+
+type TripStatus = "proposed" | "confirmed" | "replaced";
+
+// Every query takes the user's id, so one user can never read or change another's trips.
+const SELECT_TRIPS = `
+    SELECT t.id, t.status, t.replaces_trip_id AS "replacesTripId", t.origin_label AS "originLabel", t.deadline,
+           t.distance_m AS "distanceM", t.duration_s AS "durationS", t.created_at AS "createdAt",
+           -- All of a trip's stops as one JSON array, in route order.
+           COALESCE(
+               json_agg(json_build_object(
+                   'position', s.position, 'category', s.category, 'providerPlaceId', s.provider_place_id,
+                   'name', s.name, 'address', s.address, 'lat', s.lat, 'lng', s.lng, 'dwellMin', s.dwell_min
+               ) ORDER BY s.position) FILTER (WHERE s.trip_id IS NOT NULL),
+               '[]'
+           ) AS stops
+    FROM trips t
+    LEFT JOIN trip_stops s ON s.trip_id = t.id`;
+
+export async function getTrip(db: Pool | PoolClient, userId: string, tripId: string) {
+    const result = await db.query(`${SELECT_TRIPS} WHERE t.user_id = $1 AND t.id = $2 GROUP BY t.id`, [userId, tripId]);
+    return result.rows[0] ?? null;
+}
+
+// History: confirmed and replaced trips, newest first. Proposals are left out until the user confirms them.
+export async function listTrips(pool: Pool, userId: string) {
+    const result = await pool.query(
+        `${SELECT_TRIPS} WHERE t.user_id = $1 AND t.status <> 'proposed' GROUP BY t.id ORDER BY t.created_at DESC LIMIT 100`,
+        [userId],
+    );
+    return result.rows;
+}
+
+export async function createTrip(pool: Pool, userId: string, trip: NewTrip, status: TripStatus) {
+    // An unconfirmed proposal is kept for a day; a trip in history for 30 days.
+    const keepFor = status === "proposed" ? "24 hours" : "30 days";
+
+    return withTransaction(pool, async (client) => {
+        const inserted = await client.query(
+            `INSERT INTO trips (user_id, status, origin_label, deadline, distance_m, duration_s, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, now() + $7::interval)
+             RETURNING id`,
+            [userId, status, trip.originLabel, trip.deadline, trip.distanceM, trip.durationS, keepFor],
+        );
+        const tripId = inserted.rows[0].id as string;
+
+        for (const [position, stop] of trip.stops.entries()) {
+            await client.query(
+                `INSERT INTO trip_stops (trip_id, position, category, provider_place_id, name, address, lat, lng, dwell_min)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                [tripId, position, stop.category, stop.providerPlaceId, stop.name, stop.address, stop.lat, stop.lng, stop.dwellMin],
+            );
+        }
+        return getTrip(client, userId, tripId);
+    });
+}
