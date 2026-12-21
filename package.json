@@ -2,13 +2,16 @@
     "name": "agentic-navigation",
     "private": true,
     "workspaces": [
-        "server"
+        "server",
+        "web"
     ],
     "engines": {
         "node": ">=22"
     },
     "scripts": {
         "dev": "npm run dev -w server",
+        "dev:web": "npm run dev -w web",
+        "dev:web:vm": "npm run dev:vm -w web",
         "db:migrate": "npm run db:migrate -w server",
         "smoke:google": "npm run smoke:google -w server",
         "test": "npm test --workspaces --if-present",

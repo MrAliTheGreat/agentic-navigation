@@ -1,0 +1,35 @@
+:root {
+    --text: #1f2430;
+    --muted: #5c6474;
+    --border: #d9dde5;
+    --accent: #1a5fd0;
+    --error: #b3261e;
+    font-family: system-ui, sans-serif;
+    color: var(--text);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+}
+
+button {
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: var(--accent);
+    color: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.page {
+    padding: 1.5rem;
+}
+
+.error {
+    color: var(--error);
+}
