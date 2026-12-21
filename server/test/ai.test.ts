@@ -169,6 +169,19 @@ describe("tools", () => {
         expect(outcome.trip.stops.map((stop: any) => stop.minutes)).toEqual([5, 25, 45]);
     });
 
+    it("refuses a route from a starting point the user has left", async () => {
+        const context = newContext();
+        await run(context, "compute_route", { stop_refs: [await find(context, "Avalon Mall")], keep_order: true });
+
+        for (const origin of [{ lat: 47.6, lng: -52.7 }, null]) {
+            const moved = { ...context, origin };
+            expect(await run(moved, "save_trip", { route_ref: "route:r1" })).toMatchObject({
+                kind: "invalid",
+                message: expect.stringContaining("old starting point"),
+            });
+        }
+    });
+
     it("labels stop durations as estimates", async () => {
         expect(await run(newContext(), "estimate_stop_duration", { type: "gas_station" })).toEqual({
             kind: "ok",

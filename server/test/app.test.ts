@@ -1,13 +1,14 @@
 import pg from "pg";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { aiOff } from "../src/ai/model";
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
 import { createFakeMapsProvider } from "../src/maps/fake";
 
 describe("app", () => {
     // These routes never query the database, and pg only connects on the first query.
-    const app = createApp({ pool: new pg.Pool(), maps: createFakeMapsProvider() });
+    const app = createApp({ pool: new pg.Pool(), maps: createFakeMapsProvider(), model: aiOff });
 
     it("answers the health check with a request id", async () => {
         const res = await request(app).get("/api/health");
@@ -38,7 +39,7 @@ describe("app", () => {
 describe("rate limit", () => {
     it("returns 429 after 100 requests a minute from one IP", async () => {
         // A fresh app, so the other tests' requests don't count.
-        const app = createApp({ pool: new pg.Pool(), maps: createFakeMapsProvider() });
+        const app = createApp({ pool: new pg.Pool(), maps: createFakeMapsProvider(), model: aiOff });
         for (let i = 0; i < 100; i++) {
             expect((await request(app).get("/api/health")).status).toBe(200);
         }
@@ -60,12 +61,14 @@ describe("config", () => {
             PORT: 3000,
             DATABASE_URL,
             MAPS_PROVIDER: "fake",
+            AI_PROVIDER: "off",
             GOOGLE_MAPS_DAILY_LIMIT: 150,
         });
     });
 
-    it("requires GOOGLE_CLOUD_PROJECT for Google maps", () => {
+    it("requires GOOGLE_CLOUD_PROJECT for Google maps and for Gemini", () => {
         expect(() => loadConfig({ DATABASE_URL, MAPS_PROVIDER: "google" })).toThrow(/GOOGLE_CLOUD_PROJECT/);
+        expect(() => loadConfig({ DATABASE_URL, AI_PROVIDER: "gemini" })).toThrow(/GOOGLE_CLOUD_PROJECT/);
         expect(loadConfig({ DATABASE_URL, MAPS_PROVIDER: "google", GOOGLE_CLOUD_PROJECT: "my-project" }).MAPS_PROVIDER).toBe("google");
     });
 

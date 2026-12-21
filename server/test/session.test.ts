@@ -1,5 +1,6 @@
 import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
+import { aiOff } from "../src/ai/model";
 import { createApp } from "../src/app";
 import { createPool } from "../src/db/pool";
 import { hashToken } from "../src/db/sessions";
@@ -7,7 +8,7 @@ import { createFakeMapsProvider } from "../src/maps/fake";
 import { testDatabaseUrl } from "./helpers/db";
 
 const pool = createPool(testDatabaseUrl("TEST_DATABASE_URL"));
-const app = createApp({ pool, maps: createFakeMapsProvider() });
+const app = createApp({ pool, maps: createFakeMapsProvider(), model: aiOff });
 
 afterAll(async () => {
     await pool.query("DELETE FROM users");

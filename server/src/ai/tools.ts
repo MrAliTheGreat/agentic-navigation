@@ -34,9 +34,13 @@ function requirePlace({ conversation }: ToolContext, ref: string) {
     return place;
 }
 
-function requireRoute({ conversation }: ToolContext, ref: string) {
+function requireRoute({ conversation, origin }: ToolContext, ref: string) {
     const route = findRoute(conversation, ref);
     if (!route) throw new ToolError("invalid", `Unknown route ref "${ref}". Call compute_route first.`);
+    // The user may have moved since an earlier message in this conversation.
+    if (route.origin.lat !== origin?.lat || route.origin.lng !== origin?.lng) {
+        throw new ToolError("invalid", `${ref} starts from an old starting point. Call compute_route again.`);
+    }
     return route;
 }
 

@@ -23,3 +23,10 @@ export interface ModelAdapter {
     name: string;
     generate(request: ModelRequest): Promise<ModelResponse>;
 }
+
+export const aiOff: ModelAdapter = {
+    name: "off",
+    generate: async () => {
+        throw new Error("The AI is turned off. Set AI_PROVIDER=gemini to use it.");
+    },
+};

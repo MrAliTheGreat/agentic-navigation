@@ -5,7 +5,7 @@ import { withTransaction } from "./pool";
 
 export type NewTrip = {
     originLabel: string;
-    deadline: string | null;
+    deadline: string | Date | null;
     distanceM: number;
     durationS: number;
     stops: { placeId: string; name: string; address: string | null; location: LatLng; minutes: number }[];

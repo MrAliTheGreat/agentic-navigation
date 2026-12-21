@@ -1,0 +1,103 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ToolCall } from "../src/ai/model";
+import { createApp } from "../src/app";
+import { createPool } from "../src/db/pool";
+import { createFakeMapsProvider } from "../src/maps/fake";
+import { testDatabaseUrl } from "./helpers/db";
+import { createScriptedModel } from "./helpers/scripted-model";
+
+const pool = createPool(testDatabaseUrl("TEST_DATABASE_URL"));
+
+// An app whose model gives planned answers. ask() sends one message to the planner.
+async function setUp(steps: (ToolCall[] | Error)[]) {
+    const { model, requests } = createScriptedModel(steps);
+    const app = createApp({ pool, maps: createFakeMapsProvider(), model });
+    const newUser = async () => (await request(app).post("/api/session")).get("Set-Cookie")![0].split(";")[0];
+    const body = { message: "Avalon Mall", origin: { label: "Current location", location: { lat: 47.5615, lng: -52.712 } }, utcOffsetMin: -210 };
+    const ask = (cookie: string, more: object = {}) => request(app).post("/api/plan").set("Cookie", cookie).send({ ...body, ...more });
+    return { app, ask, newUser, requests };
+}
+
+const find = [{ name: "geocode_place", args: { query: "Avalon Mall" } }];
+const route = [{ name: "compute_route", args: { stop_refs: ["place:p1"], keep_order: true } }];
+const save = [{ name: "save_trip", args: { route_ref: "route:r1", arrive_within_minutes: 60, unverified: ["quiet"] } }];
+const question = [{ name: "ask_user", args: { question: "Which mall?", option_refs: ["place:p1", "place:p2"] } }];
+
+beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterAll(async () => {
+    await pool.query("DELETE FROM users");
+    await pool.end();
+});
+
+describe("POST /api/plan", () => {
+    it("returns a proposal that becomes a trip only once it's confirmed", async () => {
+        const { app, ask, newUser } = await setUp([find, route, save]);
+        const alice = await newUser();
+        const history = async () => (await request(app).get("/api/trips").set("Cookie", alice)).body.trips;
+
+        const res = await ask(alice);
+
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ kind: "proposal", simulated: true, unverified: ["quiet"], schedule: { minutesLate: 0 } });
+        expect(res.body.trip).toMatchObject({ status: "proposed", originLabel: "Current location", stops: [{ name: "Avalon Mall" }] });
+        expect(res.body.trip.deadline).toBe(res.body.schedule.deadline);
+        expect(res.body.path).toHaveLength(2);
+        expect(await history()).toEqual([]);
+
+        await request(app).post(`/api/trips/${res.body.trip.id}/confirm`).set("Cookie", alice).set("Idempotency-Key", randomUUID()).expect(200);
+        expect(await history()).toHaveLength(1);
+    });
+
+    it("returns a question, and continues the conversation with the answer", async () => {
+        const { ask, newUser, requests } = await setUp([find, question, route, save]);
+        const alice = await newUser();
+
+        const first = await ask(alice, { message: "The mall" });
+        expect(first.body).toMatchObject({ kind: "clarify", question: "Which mall?", options: [{ ref: "place:p1" }, { ref: "place:p2" }] });
+        // Only what the buttons need, not the untrusted description.
+        expect(Object.keys(first.body.options[0])).toEqual(["ref", "name", "address"]);
+
+        const second = await ask(alice, { message: "The first", conversationId: first.body.conversationId });
+        expect(second.body).toMatchObject({ kind: "proposal", conversationId: first.body.conversationId });
+        expect(requests[2].messages[0]).toEqual({ role: "user", text: "The mall" });
+    });
+
+    it("never lets a user into someone else's conversation", async () => {
+        const { ask, newUser, requests } = await setUp([find, question, question]);
+        const first = await ask(await newUser(), { message: "My secret trip" });
+
+        const stolen = await ask(await newUser(), { message: "What was said?", conversationId: first.body.conversationId });
+
+        expect(stolen.body.conversationId).not.toBe(first.body.conversationId);
+        expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain("secret");
+    });
+
+    it("falls back without telling the user why, and logs the reason", async () => {
+        const { ask, newUser } = await setUp([new Error("Gemini is down")]);
+        const res = await ask(await newUser());
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ kind: "fallback", conversationId: expect.any(String), simulated: true });
+        expect(vi.mocked(console.error).mock.calls.flat()).toContain("Gemini is down");
+    });
+
+    it("rejects a message that is empty or too long, and a missing time zone", async () => {
+        const { ask, newUser } = await setUp([]);
+        const alice = await newUser();
+        for (const bad of [{ message: " " }, { message: "x".repeat(501) }, { utcOffsetMin: undefined }]) {
+            expect((await ask(alice, bad)).status).toBe(400);
+        }
+    });
+
+    it("allows 10 requests a minute per user, without slowing down anyone else", async () => {
+        const { ask, newUser } = await setUp([]);
+        const alice = await newUser();
+        for (let i = 0; i < 10; i++) expect((await ask(alice)).status).toBe(200);
+        expect((await ask(alice)).status).toBe(429);
+        expect((await ask(await newUser())).status).toBe(200);
+    });
+});

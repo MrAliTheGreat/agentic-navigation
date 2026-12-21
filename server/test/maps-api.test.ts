@@ -1,12 +1,13 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { aiOff } from "../src/ai/model";
 import { createApp } from "../src/app";
 import { createPool } from "../src/db/pool";
 import { createFakeMapsProvider, type FakeFaults } from "../src/maps/fake";
 import { testDatabaseUrl } from "./helpers/db";
 
 const pool = createPool(testDatabaseUrl("TEST_DATABASE_URL"));
-const appWith = (faults: FakeFaults = {}) => createApp({ pool, maps: createFakeMapsProvider(faults) });
+const appWith = (faults: FakeFaults = {}) => createApp({ pool, maps: createFakeMapsProvider(faults), model: aiOff });
 const app = appWith();
 let cookie: string;
 

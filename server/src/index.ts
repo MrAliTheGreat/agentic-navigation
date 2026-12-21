@@ -1,3 +1,5 @@
+import { createGeminiModel } from "./ai/gemini";
+import { aiOff } from "./ai/model";
 import { createApp } from "./app";
 import { loadConfig, loadDotEnv } from "./config";
 import { createPool } from "./db/pool";
@@ -23,7 +25,8 @@ const maps =
     config.MAPS_PROVIDER === "google"
         ? createGoogleMapsProvider({ projectId: config.GOOGLE_CLOUD_PROJECT!, dailyLimit: config.GOOGLE_MAPS_DAILY_LIMIT })
         : createFakeMapsProvider();
+const model = config.AI_PROVIDER === "gemini" ? createGeminiModel({ projectId: config.GOOGLE_CLOUD_PROJECT! }) : aiOff;
 
-createApp({ pool, maps, secureCookies: config.NODE_ENV === "production" }).listen(config.PORT, HOST, () => {
-    console.log(`Server listening on http://${HOST}:${config.PORT} with ${config.MAPS_PROVIDER} maps`);
+createApp({ pool, maps, model, secureCookies: config.NODE_ENV === "production" }).listen(config.PORT, HOST, () => {
+    console.log(`Server listening on http://${HOST}:${config.PORT} with ${config.MAPS_PROVIDER} maps, AI ${config.AI_PROVIDER}`);
 });
