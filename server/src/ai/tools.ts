@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { closestFirst } from "../maps/geo";
 import { type LatLng, MapsError, type MapsProvider, type Place } from "../maps/provider";
-import type { Conversation } from "./conversations";
-import type { ToolCall, ToolDefinition } from "./model";
+import { type Conversation, type FoundRoute, addPlace, addRoute, findPlace, findRoute } from "./conversations";
+import type { ToolCall } from "./model";
 
 // Rough minutes spent at each kind of place. Fixed guesses, not real data, and labelled that way wherever they're shown.
 const STOP_MINUTES = {
@@ -18,49 +19,50 @@ const STOP_MINUTES = {
     bank: 10,
     post_office: 10,
 };
-const PlaceType = z.enum(Object.keys(STOP_MINUTES) as (keyof typeof STOP_MINUTES)[]);
 
 export type ToolContext = {
     maps: MapsProvider;
-    evidence: Conversation["evidence"];
+    conversation: Conversation;
     origin: LatLng | null;
 };
 
-export type SaveRequest = z.output<typeof SaveArgs>;
-
 export type ToolOutcome =
-    | { kind: "ok"; result: unknown }
-    // The model called the tool wrongly. The message tells it what to fix.
-    | { kind: "invalid"; message: string }
-    // The call was fine, but the tool couldn't do it, for example because the maps service is down.
-    | { kind: "failed"; message: string }
-    // These two end the model's turn: a question for the user, or a finished plan to check.
+    // These two go back to the model. "invalid" means it called the tool wrongly, "failed" that the tool couldn't do it.
+    | { kind: "ok"; result: object }
+    | { kind: "invalid" | "failed"; message: string }
+    // These two end the model's turn: a question for the user, or a finished plan.
     | { kind: "ask"; question: string; options: { ref: string; place: Place }[] }
-    | { kind: "save"; request: SaveRequest };
+    | { kind: "save"; route: FoundRoute; request: z.output<typeof SaveArgs> };
 
-class InvalidCall extends Error {}
-class ToolFailure extends Error {}
+class ToolError extends Error {
+    kind: "invalid" | "failed";
 
-function findPlace(context: ToolContext, ref: string) {
-    const place = context.evidence.getPlace(ref);
-    if (!place) throw new InvalidCall(`Unknown place ref "${ref}". Use only refs that a tool returned.`);
+    constructor(kind: "invalid" | "failed", message: string) {
+        super(message);
+        this.kind = kind;
+    }
+}
+
+function requirePlace({ conversation }: ToolContext, ref: string) {
+    const place = findPlace(conversation, ref);
+    if (!place) throw new ToolError("invalid", `Unknown place ref "${ref}". Use only refs that a tool returned.`);
     return place;
 }
 
-function findRoute(context: ToolContext, ref: string) {
-    const route = context.evidence.getRoute(ref);
-    if (!route) throw new InvalidCall(`Unknown route ref "${ref}". Call compute_route first.`);
+function requireRoute({ conversation }: ToolContext, ref: string) {
+    const route = findRoute(conversation, ref);
+    if (!route) throw new ToolError("invalid", `Unknown route ref "${ref}". Call compute_route first.`);
     return route;
 }
 
-function requireOrigin(context: ToolContext) {
-    if (!context.origin) throw new ToolFailure("The starting point is unknown. Use ask_user to ask where the user is starting from.");
-    return context.origin;
+function requireOrigin({ origin }: ToolContext) {
+    if (!origin) throw new ToolError("failed", "The starting point is unknown. Use ask_user to ask where the user is starting from.");
+    return origin;
 }
 
-function showPlaces(context: ToolContext, places: Place[]): ToolOutcome {
+function showPlaces({ conversation }: ToolContext, places: Place[]): ToolOutcome {
     const shown = places.map((place) => ({
-        ref: context.evidence.addPlace(place),
+        ref: addPlace(conversation, place),
         name: place.name,
         address: place.address,
         types: place.types,
@@ -71,6 +73,8 @@ function showPlaces(context: ToolContext, places: Place[]): ToolOutcome {
 }
 
 const Ref = z.string().max(30);
+const Query = z.string().trim().min(1).max(200);
+const PlaceType = z.enum(Object.keys(STOP_MINUTES) as (keyof typeof STOP_MINUTES)[]);
 
 const SaveArgs = z
     .strictObject({
@@ -82,36 +86,30 @@ const SaveArgs = z
     })
     .refine((args) => !(args.arrive_by && args.arrive_within_minutes), { message: "Give arrive_by or arrive_within_minutes, not both" });
 
-function tool<T extends z.ZodType>(definition: {
+type Tool<Args extends z.ZodType> = {
     description: string;
-    args: T;
-    run: (args: z.output<T>, context: ToolContext) => Promise<ToolOutcome>;
-}) {
-    return definition as { description: string; args: z.ZodType; run: (args: any, context: ToolContext) => Promise<ToolOutcome> };
+    args: Args;
+    run: (args: z.output<Args>, context: ToolContext) => Promise<ToolOutcome>;
+};
+
+function tool<Args extends z.ZodType>(definition: Tool<Args>): Tool<any> {
+    return definition;
 }
 
-// The allow-list. Nothing here takes SQL, a URL or coordinates, so the model has no way to ask for them.
-const TOOLS = {
+const TOOLS: Record<string, Tool<any>> = {
     geocode_place: tool({
         description: "Find one specific place the user named, or an address. Returns up to 5 candidates.",
-        args: z.strictObject({ query: z.string().trim().min(1).max(200) }),
+        args: z.strictObject({ query: Query }),
         run: async ({ query }, context) =>
             showPlaces(context, await context.maps.searchPlaces({ text: query, near: context.origin ?? undefined })),
     }),
 
     search_nearby_places: tool({
-        description:
-            "Find places of a kind, such as a gas station. Searches near the starting point, or near near_place_ref, or along along_route_ref.",
-        args: z.strictObject({
-            query: z.string().trim().min(1).max(200),
-            type: PlaceType.optional(),
-            near_place_ref: Ref.optional(),
-            along_route_ref: Ref.optional(),
-        }),
-        run: async ({ query, type, near_place_ref, along_route_ref }, context) => {
-            const alongPath = along_route_ref ? findRoute(context, along_route_ref).route.path : undefined;
-            const near = near_place_ref ? findPlace(context, near_place_ref).location : alongPath ? undefined : requireOrigin(context);
-            return showPlaces(context, await context.maps.searchPlaces({ text: query, type, near, alongPath }));
+        description: "Find places of a kind, such as a gas station, near the starting point or near near_place_ref.",
+        args: z.strictObject({ query: Query, type: PlaceType.optional(), near_place_ref: Ref.optional() }),
+        run: async ({ query, type, near_place_ref }, context) => {
+            const near = near_place_ref ? requirePlace(context, near_place_ref).location : requireOrigin(context);
+            return showPlaces(context, await context.maps.searchPlaces({ text: query, type, near }));
         },
     }),
 
@@ -121,22 +119,22 @@ const TOOLS = {
         args: z.strictObject({ stop_refs: z.array(Ref).min(1).max(11), keep_order: z.boolean() }),
         run: async ({ stop_refs, keep_order }, context) => {
             const origin = requireOrigin(context);
-            const locations = stop_refs.map((ref) => findPlace(context, ref).location);
-            const route = await context.maps.computeRoute({
-                origin,
-                destination: locations[locations.length - 1],
-                intermediates: locations.slice(0, -1),
-                optimizeOrder: !keep_order,
-            });
-            const stopRefs = [...route.waypointOrder.map((index) => stop_refs[index]), stop_refs[stop_refs.length - 1]];
-            const result = {
-                route_ref: context.evidence.addRoute({ origin, stopRefs, route }),
-                stops_in_order: stopRefs.map((ref) => ({ ref, name: findPlace(context, ref).name })),
-                distance_km: Math.round(route.distanceM / 100) / 10,
-                drive_minutes: Math.round(route.durationS / 60),
-                traffic: "not included",
+            const places = stop_refs.map((ref) => requirePlace(context, ref));
+            const destination = places[places.length - 1];
+            const onTheWay = places.slice(0, -1);
+            const stops = [...(keep_order ? onTheWay : closestFirst(origin, onTheWay)), destination];
+
+            const route = await context.maps.computeRoute({ origin, stops: stops.map((stop) => stop.location) });
+            return {
+                kind: "ok",
+                result: {
+                    route_ref: addRoute(context.conversation, { origin, stops, route }),
+                    stops_in_order: stops.map((stop) => stop.name),
+                    distance_km: Math.round(route.distanceM / 100) / 10,
+                    drive_minutes: Math.round(route.durationS / 60),
+                    traffic: "not included",
+                },
             };
-            return { kind: "ok", result };
         },
     }),
 
@@ -152,7 +150,7 @@ const TOOLS = {
         run: async ({ question, option_refs }, context) => ({
             kind: "ask",
             question,
-            options: option_refs.map((ref) => ({ ref, place: findPlace(context, ref) })),
+            options: option_refs.map((ref) => ({ ref, place: requirePlace(context, ref) })),
         }),
     }),
 
@@ -160,48 +158,37 @@ const TOOLS = {
         description: "Propose the finished trip to the user, who must confirm it before it's saved. Ends your turn.",
         args: SaveArgs,
         run: async (request, context) => {
-            const { stopRefs } = findRoute(context, request.route_ref);
+            const route = requireRoute(context, request.route_ref);
             for (const { place_ref } of request.stop_minutes) {
-                if (!stopRefs.includes(place_ref)) throw new InvalidCall(`"${place_ref}" isn't a stop on ${request.route_ref}.`);
+                if (!route.stops.includes(requirePlace(context, place_ref))) {
+                    throw new ToolError("invalid", `"${place_ref}" isn't a stop on ${request.route_ref}.`);
+                }
             }
-            return { kind: "save", request };
+            return { kind: "save", route, request };
         },
     }),
 };
 
-export const toolDefinitions: ToolDefinition[] = Object.entries(TOOLS).map(([name, { description, args }]) => ({
+export const toolDefinitions = Object.entries(TOOLS).map(([name, { description, args }]) => ({
     name,
     description,
     parameters: z.toJSONSchema(args, { io: "input" }),
 }));
 
-// Fixed wording per kind of failure, so the provider's own error text never reaches the model.
-function mapsFailureText({ kind }: MapsError) {
-    if (kind === "no_route") return "No driving route connects these places.";
-    if (kind === "timeout") return "The maps service didn't answer in time.";
-    return "The maps service isn't working right now.";
-}
-
-export async function runTool(call: ToolCall, context: ToolContext): Promise<ToolOutcome> {
-    if (!Object.hasOwn(TOOLS, call.name)) {
-        return { kind: "invalid", message: `There is no tool "${call.name}". Available: ${Object.keys(TOOLS).join(", ")}.` };
+export async function runTool({ name, args }: ToolCall, context: ToolContext): Promise<ToolOutcome> {
+    if (!Object.hasOwn(TOOLS, name)) {
+        return { kind: "invalid", message: `There is no tool "${name}". Available: ${Object.keys(TOOLS).join(", ")}.` };
     }
-    const { args, run } = TOOLS[call.name as keyof typeof TOOLS];
-
-    // Models often send null for an optional argument they don't need.
-    const given = Object.entries((call.args ?? {}) as object).filter(([, value]) => value !== null);
-    const parsed = args.safeParse(Object.fromEntries(given));
+    const parsed = TOOLS[name].args.safeParse(args);
     if (!parsed.success) {
-        const problems = parsed.error.issues.map((issue) => [issue.path.join("."), issue.message].filter(Boolean).join(": "));
-        return { kind: "invalid", message: `Invalid arguments. ${problems.join("; ")}` };
+        return { kind: "invalid", message: `Invalid arguments. ${z.prettifyError(parsed.error)}` };
     }
 
     try {
-        return await run(parsed.data, context);
+        return await TOOLS[name].run(parsed.data, context);
     } catch (err) {
-        if (err instanceof InvalidCall) return { kind: "invalid", message: err.message };
-        if (err instanceof ToolFailure) return { kind: "failed", message: err.message };
-        if (err instanceof MapsError) return { kind: "failed", message: mapsFailureText(err) };
+        if (err instanceof ToolError) return { kind: err.kind, message: err.message };
+        if (err instanceof MapsError) return { kind: "failed", message: err.message };
         throw err;
     }
 }

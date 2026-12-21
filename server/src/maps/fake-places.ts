@@ -1,7 +1,7 @@
-import type { Place } from "../provider";
+import type { Place } from "./provider";
 
 // Simulated places for the fake provider around St. John's.
-export const STJOHNS_PLACES: Place[] = [
+export const FAKE_PLACES: Place[] = [
     {
         id: "fake-avalon-mall",
         name: "Avalon Mall",

@@ -122,11 +122,7 @@ describe("preferences and idempotency keys", () => {
     });
 
     async function insertKey(key: string) {
-        await app.query(
-            `INSERT INTO idempotency_keys (user_id, key, request_hash, response_status, response_body)
-             VALUES ($1, $2, sha256('request'), 201, '{}')`,
-            [userId, key],
-        );
+        await app.query("INSERT INTO idempotency_keys (user_id, key) VALUES ($1, $2)", [userId, key]);
     }
 
     it("deleting a user deletes their preferences and idempotency keys", async () => {
@@ -185,8 +181,7 @@ describe("purge", () => {
 
     async function insertKey(userId: string, key: string, age: string) {
         await app.query(
-            `INSERT INTO idempotency_keys (user_id, key, request_hash, response_status, response_body, created_at)
-             VALUES ($1, $2, sha256('request'), 201, '{}', now() - $3::interval)`,
+            "INSERT INTO idempotency_keys (user_id, key, created_at) VALUES ($1, $2, now() - $3::interval)",
             [userId, key, age],
         );
     }

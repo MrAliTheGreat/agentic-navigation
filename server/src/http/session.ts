@@ -1,7 +1,7 @@
 import { type NextFunction, type Request, type Response, Router } from "express";
 import type { Pool } from "pg";
 import { createSession, findSession, refreshSession } from "../db/sessions";
-import { HttpError } from "./errors";
+import { HttpError } from "../errors";
 
 export const SESSION_COOKIE = "sid";
 
@@ -21,7 +21,6 @@ export function sessionRouter(pool: Pool, secureCookies: boolean) {
         });
     }
 
-    // The browser calls this on page load.
     router.post("/session", async (req, res) => {
         const token = req.cookies[SESSION_COOKIE];
         const existing = typeof token === "string" ? await refreshSession(pool, token) : null;
@@ -39,7 +38,6 @@ export function sessionRouter(pool: Pool, secureCookies: boolean) {
     return router;
 }
 
-// Runs before every /api route registered after it. A route added later is protected by default.
 export function requireUser(pool: Pool) {
     return async (req: Request, _res: Response, next: NextFunction) => {
         const token = req.cookies[SESSION_COOKIE];

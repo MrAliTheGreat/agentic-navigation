@@ -1,16 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Place, Route } from "../../server/src/maps/provider";
-import { api } from "./api";
+import { api, useAction } from "./api";
 import type { Origin } from "./StartingPoint";
 
-export type PlannedRoute = {
-    origin: Origin;
-    stops: Place[];
-    route: Route;
-    simulated: boolean;
-    arrival: Date;
-    saveKey: string;
-};
+export type PlannedRoute = { origin: Origin; stops: Place[]; route: Route; simulated: boolean; arrival: Date; saveKey: string };
 
 type Props = {
     origin: Origin | null;
@@ -30,34 +23,16 @@ export function durationText(seconds: number) {
 }
 
 export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props) {
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
     const [savedKey, setSavedKey] = useState<string | null>(null);
+    const { busy, error, run } = useAction();
 
-    useEffect(() => setError(null), [origin, stops]);
-
-    async function run(action: () => Promise<void>) {
-        setBusy(true);
-        setError(null);
-        try {
-            await action();
-        } catch (err) {
-            setError((err as Error).message);
-        }
-        setBusy(false);
-    }
-
-    if (stops.length === 0) return null;
-    if (!origin) return <p className="note">Set a starting point to get a route.</p>;
-
-    async function getRoute(from: Origin) {
+    async function getRoute(origin: Origin) {
         const { route, simulated } = await api<{ route: Route; simulated: boolean }>("POST", "/routes", {
-            origin: from.location,
-            destination: stops[stops.length - 1].location,
-            intermediates: stops.slice(0, -1).map((stop) => stop.location),
+            origin: origin.location,
+            stops: stops.map((stop) => stop.location),
         });
         const arrival = new Date(Date.now() + route.durationS * 1000);
-        onPlan({ origin: from, stops, route, simulated, arrival, saveKey: crypto.randomUUID() });
+        onPlan({ origin, stops, route, simulated, arrival, saveKey: crypto.randomUUID() });
     }
 
     async function save({ origin, stops, route, saveKey }: PlannedRoute) {
@@ -65,17 +40,25 @@ export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props)
             originLabel: origin.label,
             distanceM: route.distanceM,
             durationS: route.durationS,
-            stops: stops.map((stop) => ({ providerPlaceId: stop.id, name: stop.name, address: stop.address, ...stop.location })),
+            stops: stops.map(({ id, name, address, location }) => ({ placeId: id, name, address, location })),
         };
         await api("POST", "/trips", trip, { "Idempotency-Key": saveKey });
         setSavedKey(saveKey);
         onSaved();
     }
 
+    if (stops.length === 0) return null;
+    if (!origin) return <p className="note">Set a starting point to get a route.</p>;
+
     return (
         <section>
             <h2>Route</h2>
-            {planned ? (
+            {!planned && (
+                <button type="button" disabled={busy} onClick={() => run(() => getRoute(origin))}>
+                    {busy ? "Finding a route…" : "Get route"}
+                </button>
+            )}
+            {planned && (
                 <>
                     <p className="route-summary">
                         <strong>{durationText(planned.route.durationS)}</strong> · {distanceText(planned.route.distanceM)}
@@ -93,10 +76,6 @@ export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props)
                         </button>
                     )}
                 </>
-            ) : (
-                <button type="button" disabled={busy} onClick={() => run(() => getRoute(origin))}>
-                    {busy ? "Finding a route…" : "Get route"}
-                </button>
             )}
             {error && <p className="error">{error}</p>}
         </section>

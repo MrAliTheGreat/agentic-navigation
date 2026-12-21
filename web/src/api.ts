@@ -1,29 +1,33 @@
-export class ApiError extends Error {
-    status: number;
-    code: string;
+import { useState } from "react";
 
-    constructor(status: number, code: string, message: string) {
-        super(message);
-        this.status = status;
-        this.code = code;
-    }
-}
-
-export async function api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-    let res: Response;
-    try {
-        res = await fetch(`/api${path}`, {
-            method,
-            headers: body === undefined ? headers : { "Content-Type": "application/json", ...headers },
-            body: body === undefined ? undefined : JSON.stringify(body),
-        });
-    } catch {
-        throw new ApiError(0, "OFFLINE", "Can't reach the server. Check your connection and try again.");
-    }
+export async function api<T>(method: string, path: string, body?: object, headers: Record<string, string> = {}): Promise<T> {
+    const res = await fetch(`/api${path}`, {
+        method,
+        headers: { ...(body && { "Content-Type": "application/json" }), ...headers },
+        body: body && JSON.stringify(body),
+    }).catch(() => {
+        throw new Error("Can't reach the server. Check your connection and try again.");
+    });
 
     const data = await res.json().catch(() => null);
-    if (!res.ok) {
-        throw new ApiError(res.status, data?.error?.code ?? "UNKNOWN", data?.error?.message ?? "The server isn't responding. Try again in a moment.");
+    if (!res.ok) throw new Error(data?.error?.message ?? "The server isn't responding. Try again in a moment.");
+    return data;
+}
+
+export function useAction() {
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    async function run(action: () => Promise<void>) {
+        setBusy(true);
+        setError(null);
+        try {
+            await action();
+        } catch (err) {
+            setError((err as Error).message);
+        }
+        setBusy(false);
     }
-    return data as T;
+
+    return { busy, error, run };
 }

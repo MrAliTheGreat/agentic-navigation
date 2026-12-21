@@ -1,37 +1,23 @@
 import { type SubmitEvent, useState } from "react";
 import type { LatLng, Place } from "../../server/src/maps/provider";
-import { api } from "./api";
+import { api, useAction } from "./api";
 
-type Props = {
-    label: string;
-    near?: LatLng;
-    onPick: (place: Place) => void;
-};
+type Props = { label: string; near?: LatLng; onPick: (place: Place) => void };
 
 type SearchResult = { places: Place[]; simulated: boolean };
 
 export function PlaceSearch({ label, near, onPick }: Props) {
     const [text, setText] = useState("");
     const [result, setResult] = useState<SearchResult | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
+    const { busy, error, run } = useAction();
 
-    async function search(event: SubmitEvent) {
+    function search(event: SubmitEvent) {
         event.preventDefault();
-        setBusy(true);
-        setError(null);
         setResult(null);
-        try {
-            const query = new URLSearchParams({ text });
-            if (near) {
-                query.set("lat", String(near.lat));
-                query.set("lng", String(near.lng));
-            }
+        run(async () => {
+            const query = new URLSearchParams({ text, ...(near && { lat: String(near.lat), lng: String(near.lng) }) });
             setResult(await api<SearchResult>("GET", `/places/search?${query}`));
-        } catch (err) {
-            setError((err as Error).message);
-        }
-        setBusy(false);
+        });
     }
 
     function pick(place: Place) {
@@ -52,21 +38,17 @@ export function PlaceSearch({ label, near, onPick }: Props) {
 
             {error && <p className="error">{error}</p>}
             {result?.places.length === 0 && <p>No places found. Try a fuller name or an address.</p>}
-            {result && result.places.length > 0 && (
-                <>
-                    {result.simulated && <p className="note">Simulated places, not real data.</p>}
-                    <ul className="places">
-                        {result.places.map((place) => (
-                            <li key={place.id}>
-                                <button type="button" onClick={() => pick(place)}>
-                                    <strong>{place.name}</strong>
-                                    <span>{place.address}</span>
-                                </button>
-                            </li>
-                        ))}
-                    </ul>
-                </>
-            )}
+            {result?.simulated && <p className="note">Simulated places, not real data.</p>}
+            <ul className="places">
+                {result?.places.map((place) => (
+                    <li key={place.id}>
+                        <button type="button" onClick={() => pick(place)}>
+                            <strong>{place.name}</strong>
+                            <span>{place.address}</span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
         </div>
     );
 }

@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import cookieParser from "cookie-parser";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import type { Pool } from "pg";
-import type { MapsProvider } from "./maps/provider";
-import { errorHandler, notFound } from "./http/errors";
-import { mapsRouter } from "./http/maps-routes";
-import { perIpRateLimit } from "./http/rate-limit";
+import { errorHandler, HttpError, notFound } from "./errors";
+import { mapsRouter } from "./http/maps";
 import { requireUser, sessionRouter } from "./http/session";
 import { tripsRouter } from "./http/trips";
+import type { MapsProvider } from "./maps/provider";
 
 declare global {
     namespace Express {
@@ -26,7 +26,15 @@ type AppOptions = {
 
 export function createApp({ pool, maps, secureCookies = false }: AppOptions) {
     const app = express();
-    app.use(perIpRateLimit());
+    app.use(
+        rateLimit({
+            windowMs: 60_000,
+            limit: 100,
+            standardHeaders: "draft-8",
+            legacyHeaders: false,
+            handler: (_req, _res, next) => next(new HttpError(429, "RATE_LIMITED", "Too many requests. Wait a minute and try again.")),
+        }),
+    );
     app.use(express.json({ limit: "10kb" }));
     app.use(cookieParser());
     app.use((req, res, next) => {

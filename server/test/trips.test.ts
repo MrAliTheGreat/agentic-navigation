@@ -24,8 +24,8 @@ const trip = {
     distanceM: 4200,
     durationS: 540,
     stops: [
-        { providerPlaceId: "fake-harbour-fuel", name: "Harbourside Fuel", address: "12 Harbour Dr", lat: 47.563, lng: -52.7085, category: "gas_station", dwellMin: 5 },
-        { providerPlaceId: "fake-avalon-mall", name: "Avalon Mall", address: "48 Kenmount Rd", lat: 47.5615, lng: -52.7545 },
+        { placeId: "fake-harbour-fuel", name: "Harbourside Fuel", address: "12 Harbour Dr", location: { lat: 47.563, lng: -52.7085 }, minutes: 5 },
+        { placeId: "fake-avalon-mall", name: "Avalon Mall", address: "48 Kenmount Rd", location: { lat: 47.5615, lng: -52.7545 }, minutes: 0 },
     ],
 };
 
@@ -51,9 +51,9 @@ describe("POST /api/trips", () => {
         expect(res.status).toBe(201);
         expect(res.body.trip).toMatchObject({ status: "confirmed", originLabel: "Current location", distanceM: 4200, durationS: 540 });
         expect(new Date(res.body.trip.deadline).toISOString()).toBe("2026-12-20T20:00:00.000Z");
-        expect(res.body.trip.stops.map((stop: any) => [stop.position, stop.name, stop.dwellMin])).toEqual([
-            [0, "Harbourside Fuel", 5],
-            [1, "Avalon Mall", 0],
+        expect(res.body.trip.stops.map((stop: any) => [stop.name, stop.minutes])).toEqual([
+            ["Harbourside Fuel", 5],
+            ["Avalon Mall", 0],
         ]);
     });
 
@@ -98,9 +98,9 @@ describe("GET /api/trips", () => {
         expect(all.body.trips).toEqual([]);
     });
 
-    it("returns 404 for an id that isn't a uuid", async () => {
+    it("rejects an id that isn't a uuid with 400", async () => {
         const res = await request(app).get("/api/trips/not-a-uuid").set("Cookie", alice);
-        expect(res.status).toBe(404);
+        expect(res.status).toBe(400);
     });
 });
 
@@ -173,14 +173,6 @@ describe("Idempotency-Key", () => {
         expect(await tripCount(cookie)).toBe(1);
     });
 
-    it("rejects the same key with a different body with 422", async () => {
-        const key = randomUUID();
-        await save(alice, trip, key);
-        const res = await save(alice, { ...trip, distanceM: 9999 }, key);
-        expect(res.status).toBe(422);
-        expect(res.body.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
-    });
-
     it("keeps two users' keys apart", async () => {
         const key = randomUUID();
         const alices = await save(alice, trip, key);
@@ -206,8 +198,7 @@ describe("POST /api/trips/:id/confirm", () => {
     // Proposals come from the AI planner (step 8), so these tests put them straight into the database.
     async function propose(cookie: string, replacesTripId: string | null = null) {
         const session = await findSession(pool, cookie.slice("sid=".length));
-        const stops = trip.stops.map((stop) => ({ category: null, dwellMin: 0, ...stop }));
-        return withTransaction(pool, (client) => createTrip(client, session!.userId, { ...trip, stops }, "proposed", replacesTripId));
+        return withTransaction(pool, (client) => createTrip(client, session!.userId, trip, "proposed", replacesTripId));
     }
 
     function confirm(cookie: string, tripId: string, key: string = randomUUID()) {

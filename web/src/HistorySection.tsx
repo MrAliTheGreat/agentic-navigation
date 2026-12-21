@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, useAction } from "./api";
 import { distanceText, durationText } from "./RouteSection";
 
 type SavedTrip = {
@@ -12,31 +12,18 @@ type SavedTrip = {
 
 export function HistorySection({ savedCount }: { savedCount: number }) {
     const [trips, setTrips] = useState<SavedTrip[]>([]);
-    const [error, setError] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
+    const { busy, error, run } = useAction();
 
     async function load() {
-        try {
-            setTrips((await api<{ trips: SavedTrip[] }>("GET", "/trips")).trips);
-        } catch (err) {
-            setError((err as Error).message);
-        }
+        setTrips((await api<{ trips: SavedTrip[] }>("GET", "/trips")).trips);
     }
 
     useEffect(() => {
-        load();
+        run(load);
     }, [savedCount]);
 
-    async function remove(path: string) {
-        setBusy(true);
-        setError(null);
-        try {
-            await api("DELETE", path);
-        } catch (err) {
-            setError((err as Error).message);
-        }
-        await load();
-        setBusy(false);
+    function remove(path: string) {
+        run(() => api<void>("DELETE", path).finally(load));
     }
 
     function removeAll() {
@@ -46,7 +33,7 @@ export function HistorySection({ savedCount }: { savedCount: number }) {
     return (
         <section>
             <h2>History</h2>
-            {trips.length === 0 && !error && <p className="note">No saved trips yet.</p>}
+            {trips.length === 0 && !busy && !error && <p className="note">No saved trips yet.</p>}
             <ul className="history">
                 {trips.map((trip) => {
                     const names = trip.stops.map((stop) => stop.name);

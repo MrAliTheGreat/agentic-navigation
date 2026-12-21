@@ -1,63 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createConversationStore, createEvidence } from "../src/ai/conversations";
-import { ModelError, type ModelRequest, createScriptedModel } from "../src/ai/model";
+import { addPlace, addRoute, createConversationStore, findPlace, findRoute, newConversation } from "../src/ai/conversations";
 import { systemPrompt } from "../src/ai/planner";
 import { type ToolContext, runTool, toolDefinitions } from "../src/ai/tools";
-import { checkedMapsProvider } from "../src/maps/checked";
 import { createFakeMapsProvider, type FakeFaults } from "../src/maps/fake";
 
-describe("scripted model", () => {
-    const request = (text: string): ModelRequest => ({ system: "", messages: [{ role: "user", text }], tools: [], timeoutMs: 1000 });
-
-    it("gives its answers in order, each tool call with its own id", async () => {
-        const { model } = createScriptedModel([
-            { toolCalls: [{ name: "first", args: { a: 1 } }, { name: "second", args: {} }] },
-            { text: "done" },
-        ]);
-
-        const one = await model.generate(request("hi"));
-        const two = await model.generate(request("hi"));
-
-        expect(one.toolCalls).toEqual([
-            { id: "call_1", name: "first", args: { a: 1 } },
-            { id: "call_2", name: "second", args: {} },
-        ]);
-        expect(two).toMatchObject({ text: "done", toolCalls: [] });
-    });
-
-    it("keeps each request as it was when it was sent", async () => {
-        const { model, requests } = createScriptedModel([{ text: "ok" }]);
-        const sent = request("first message");
-
-        await model.generate(sent);
-        sent.messages.push({ role: "user", text: "added later" });
-
-        expect(requests[0].messages).toEqual([{ role: "user", text: "first message" }]);
-    });
-
-    it("throws a planned error, and fails when the script runs out", async () => {
-        const { model } = createScriptedModel([new ModelError("timeout", "Too slow")]);
-        await expect(model.generate(request("hi"))).rejects.toMatchObject({ kind: "timeout" });
-        await expect(model.generate(request("hi"))).rejects.toThrow("only 1 steps");
-    });
-});
-
-describe("evidence", () => {
+describe("refs to found places and routes", () => {
     const place = (id: string) => ({ id, name: id, address: null, location: { lat: 47.5, lng: -52.7 }, types: [], description: null, accessibleParking: null });
 
-    it("gives each place its own ref, and the same place the same ref again", () => {
-        const evidence = createEvidence();
-        expect(evidence.addPlace(place("mall"))).toBe("place:p1");
-        expect(evidence.addPlace(place("cafe"))).toBe("place:p2");
-        expect(evidence.addPlace(place("mall"))).toBe("place:p1");
-        expect(evidence.getPlace("place:p2")?.id).toBe("cafe");
+    it("give each place its own ref, and the same place the same ref again", () => {
+        const conversation = newConversation("alice");
+        expect(addPlace(conversation, place("mall"))).toBe("place:p1");
+        expect(addPlace(conversation, place("cafe"))).toBe("place:p2");
+        expect(addPlace(conversation, place("mall"))).toBe("place:p1");
+        expect(findPlace(conversation, "place:p2")?.id).toBe("cafe");
     });
 
-    it("knows nothing about a ref that no tool returned", () => {
-        const evidence = createEvidence();
-        evidence.addPlace(place("mall"));
-        for (const ref of ["place:p9", "mall", "", "__proto__"]) expect(evidence.getPlace(ref)).toBeUndefined();
-        expect(evidence.getRoute("place:p1")).toBeUndefined();
+    it("lead nowhere when no tool returned them", () => {
+        const conversation = newConversation("alice");
+        addPlace(conversation, place("mall"));
+        for (const ref of ["place:p9", "place:p0", "mall", "", "__proto__"]) expect(findPlace(conversation, ref)).toBeUndefined();
+        expect(findRoute(conversation, "route:r1")).toBeUndefined();
+        addRoute(conversation, { origin: { lat: 0, lng: 0 }, stops: [], route: { distanceM: 1, durationS: 1, path: [] } });
+        expect(findRoute(conversation, "route:r1")).toBeDefined();
     });
 });
 
@@ -74,15 +38,6 @@ describe("conversations", () => {
         expect(store.find("missing", "alice")).toBeNull();
     });
 
-    it("don't share evidence", () => {
-        const store = createConversationStore();
-        const first = store.start("alice");
-        const second = store.start("alice");
-        first.evidence.addRoute({ origin: { lat: 0, lng: 0 }, stopRefs: [], route: { distanceM: 1, durationS: 1, path: [], waypointOrder: [] } });
-        expect(first.evidence.getRoute("route:r1")).toBeDefined();
-        expect(second.evidence.getRoute("route:r1")).toBeUndefined();
-    });
-
     it("expire 30 minutes after their last use", () => {
         vi.useFakeTimers();
         const minutes = (count: number) => vi.advanceTimersByTime(count * 60_000);
@@ -96,27 +51,16 @@ describe("conversations", () => {
         minutes(31);
         expect(store.find(id, "alice")).toBeNull();
     });
-
-    it("drop the least recently used one when there are more than 1,000", () => {
-        const store = createConversationStore();
-        const oldest = store.start("alice");
-        const second = store.start("alice");
-        store.find(oldest.id, "alice");
-        for (let i = 0; i < 999; i++) store.start("bob");
-
-        expect(store.find(oldest.id, "alice")).not.toBeNull();
-        expect(store.find(second.id, "alice")).toBeNull();
-    });
 });
 
 describe("tools", () => {
     const downtown = { lat: 47.5615, lng: -52.712 };
 
     function newContext(faults: FakeFaults = {}, origin: ToolContext["origin"] = downtown): ToolContext {
-        return { maps: checkedMapsProvider(createFakeMapsProvider(faults)), evidence: createEvidence(), origin };
+        return { maps: createFakeMapsProvider(faults), conversation: newConversation("alice"), origin };
     }
 
-    const run = (context: ToolContext, name: string, args: unknown) => runTool({ id: "call_1", name, args }, context);
+    const run = (context: ToolContext, name: string, args: unknown) => runTool({ name, args }, context);
 
     // Finds the first match and returns its ref.
     async function find(context: ToolContext, query: string): Promise<string> {
@@ -155,7 +99,7 @@ describe("tools", () => {
         const ref = await find(context, "Avalon Mall");
         const bad: [string, unknown, string][] = [
             ["geocode_place", {}, "query"],
-            ["geocode_place", "Avalon Mall", "query"],
+            ["geocode_place", "Avalon Mall", "expected object"],
             ["geocode_place", { query: "mall", lat: 47.5 }, "lat"],
             ["search_nearby_places", { query: "x", type: "spaceport" }, "type"],
             ["compute_route", { stop_refs: [], keep_order: true }, "stop_refs"],
@@ -190,12 +134,12 @@ describe("tools", () => {
         const best: any = await run(context, "compute_route", { stop_refs: [far, near, mall], keep_order: false });
         const fixed: any = await run(context, "compute_route", { stop_refs: [far, near, mall], keep_order: true });
 
-        expect(best.result.stops_in_order.map((stop: any) => stop.ref)).toEqual([near, far, mall]);
-        expect(fixed.result.stops_in_order.map((stop: any) => stop.ref)).toEqual([far, near, mall]);
-        expect(context.evidence.getRoute(best.result.route_ref)?.stopRefs).toEqual([near, far, mall]);
+        expect(best.result.stops_in_order).toEqual(["Harbourside Fuel", "Topsail Pharmacy", "Avalon Mall"]);
+        expect(fixed.result.stops_in_order).toEqual(["Topsail Pharmacy", "Harbourside Fuel", "Avalon Mall"]);
+        expect(findRoute(context.conversation, best.result.route_ref)?.stops[0].name).toBe("Harbourside Fuel");
     });
 
-    it("passes a question and a finished plan on, and ignores null for optional arguments", async () => {
+    it("passes a question and a finished plan on", async () => {
         const context = newContext();
         const mall = await find(context, "Avalon Mall");
         await run(context, "compute_route", { stop_refs: [mall], keep_order: false });
@@ -204,8 +148,9 @@ describe("tools", () => {
             kind: "ask",
             options: [{ ref: mall, place: { name: "Avalon Mall" } }],
         });
-        expect(await run(context, "save_trip", { route_ref: "route:r1", arrive_by: "16:30", arrive_within_minutes: null })).toMatchObject({
+        expect(await run(context, "save_trip", { route_ref: "route:r1", arrive_by: "16:30" })).toMatchObject({
             kind: "save",
+            route: { stops: [{ name: "Avalon Mall" }] },
             request: { route_ref: "route:r1", arrive_by: "16:30", unverified: [] },
         });
         expect(await run(context, "save_trip", { route_ref: "route:r1", stop_minutes: [{ place_ref: "place:p9", minutes: 5 }] })).toMatchObject({
@@ -220,12 +165,17 @@ describe("tools", () => {
         });
     });
 
-    it("reports a maps failure without the provider's own error text", async () => {
-        const context = newContext({ searchPlaces: { kind: "error", calls: "all" }, computeRoute: { kind: "malformed", calls: "all" } });
-        context.evidence.addPlace({ id: "x", name: "X", address: null, location: downtown, types: [], description: null, accessibleParking: null });
-        const failed = { kind: "failed", message: "The maps service isn't working right now." };
-        expect(await run(context, "geocode_place", { query: "mall" })).toEqual(failed);
-        expect(await run(context, "compute_route", { stop_refs: ["place:p1"], keep_order: false })).toEqual(failed);
+    it("reports a maps failure, then works again", async () => {
+        const context = newContext({ searchPlaces: { kind: "bad_response", times: 1 }, computeRoute: { kind: "no_route", times: 1 } });
+        expect(await run(context, "geocode_place", { query: "mall" })).toEqual({
+            kind: "failed",
+            message: "The maps service isn't working right now.",
+        });
+        const mall = await find(context, "Avalon Mall");
+        expect(await run(context, "compute_route", { stop_refs: [mall], keep_order: false })).toEqual({
+            kind: "failed",
+            message: "No driving route connects these places.",
+        });
     });
 
     it("says the starting point is missing instead of guessing one", async () => {

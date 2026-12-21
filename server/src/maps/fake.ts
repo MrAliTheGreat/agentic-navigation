@@ -1,11 +1,9 @@
-import { STJOHNS_PLACES } from "./fixtures/stjohns";
-import { closestFirstOrder, distanceM, distanceToPathM } from "./geo";
-import { type ComputeRouteInput, MapsError, type MapsProvider, type Place, type Route, type SearchPlacesInput } from "./provider";
+import { FAKE_PLACES } from "./fake-places";
+import { distanceM } from "./geo";
+import { MapsError, type MapsErrorKind, type MapsProvider, type Place } from "./provider";
 
 const SPEED_MPS = 40 / 3.6;
 const MAX_RESULTS = 5;
-const ALONG_PATH_MAX_M = 2_000;
-
 const IGNORED_WORDS = new Set(["the", "and", "for", "with", "take", "find", "near", "stop", "some", "want", "need", "get"]);
 
 function words(text: string) {
@@ -18,70 +16,37 @@ function matchScore(queryWords: string[], place: Place) {
     return queryWords.filter((word) => placeWords.has(word)).length;
 }
 
-export type Fault = "timeout" | "error" | "malformed";
-// "first" breaks only the first call, so a retry can recover. "all" breaks every call, like an outage.
-export type FaultPlan = { kind: Fault; calls: "first" | "all" };
-export type FakeFaults = { searchPlaces?: FaultPlan; computeRoute?: FaultPlan };
-
-function activeFault(plan: FaultPlan | undefined, callNumber: number) {
-    if (!plan) return null;
-    return plan.calls === "all" || callNumber === 1 ? plan.kind : null;
-}
-
-function throwIfFailing(fault: Fault | null) {
-    if (fault === "timeout") throw new MapsError("timeout", "The maps provider timed out.");
-    if (fault === "error") throw new MapsError("unavailable", "The maps provider is unavailable.");
-}
+export type Fault = { kind: MapsErrorKind; times: number };
+export type FakeFaults = { searchPlaces?: Fault; computeRoute?: Fault };
 
 export function createFakeMapsProvider(faults: FakeFaults = {}): MapsProvider {
-    let searchCalls = 0;
-    let routeCalls = 0;
+    const planned = structuredClone(faults);
+
+    function failIfPlanned(fault: Fault | undefined) {
+        if (!fault || fault.times === 0) return;
+        fault.times--;
+        throw new MapsError(fault.kind);
+    }
 
     return {
         simulated: true,
 
-        async searchPlaces({ text, near, alongPath, type }: SearchPlacesInput) {
-            const fault = activeFault(faults.searchPlaces, ++searchCalls);
-            throwIfFailing(fault);
-            // Broken on purpose: required fields are missing.
-            if (fault === "malformed") return [{ name: "Broken place" }] as unknown as Place[];
-
+        async searchPlaces({ text, near, type }) {
+            failIfPlanned(planned.searchPlaces);
             const queryWords = words(text).filter((word) => word.length >= 3 && !IGNORED_WORDS.has(word));
-            const onPath = alongPath && alongPath.length > 0 ? alongPath : null;
-            const closeness = (place: Place) => {
-                if (onPath) return distanceToPathM(place.location, onPath);
-                return near ? distanceM(place.location, near) : 0;
-            };
+            const distance = (place: Place) => (near ? distanceM(place.location, near) : 0);
 
-            return STJOHNS_PLACES.filter((place) => !type || place.types.includes(type))
-                .map((place) => ({ place, score: matchScore(queryWords, place) }))
-                // With a type, every place of that type counts and the words only rank them.
-                .filter(({ place, score }) => (type || score > 0) && (!onPath || closeness(place) <= ALONG_PATH_MAX_M))
-                .sort((a, b) => b.score - a.score || closeness(a.place) - closeness(b.place))
-                .slice(0, MAX_RESULTS)
-                // Copies, so a caller can't change the fixtures.
-                .map(({ place }) => structuredClone(place));
+            const matches = FAKE_PLACES.filter((place) => (type ? place.types.includes(type) : matchScore(queryWords, place) > 0));
+            matches.sort((a, b) => matchScore(queryWords, b) - matchScore(queryWords, a) || distance(a) - distance(b));
+            return structuredClone(matches.slice(0, MAX_RESULTS));
         },
 
-        async computeRoute({ origin, destination, intermediates, optimizeOrder }: ComputeRouteInput) {
-            const fault = activeFault(faults.computeRoute, ++routeCalls);
-            throwIfFailing(fault);
-            // Broken on purpose: a negative distance and no path.
-            if (fault === "malformed") return { distanceM: -1, durationS: 0, path: [], waypointOrder: [] } as Route;
-
-            const waypointOrder = optimizeOrder ? closestFirstOrder(origin, intermediates) : intermediates.map((_, index) => index);
-            const path = [origin, ...waypointOrder.map((index) => intermediates[index]), destination];
-
+        async computeRoute({ origin, stops }) {
+            failIfPlanned(planned.computeRoute);
+            const path = [origin, ...stops];
             let distance = 0;
-            for (let i = 0; i < path.length - 1; i++) {
-                distance += distanceM(path[i], path[i + 1]);
-            }
-            return {
-                distanceM: Math.round(distance),
-                durationS: Math.round(distance / SPEED_MPS),
-                path,
-                waypointOrder,
-            };
+            for (let i = 1; i < path.length; i++) distance += distanceM(path[i - 1], path[i]);
+            return { distanceM: Math.round(distance), durationS: Math.round(distance / SPEED_MPS), path };
         },
     };
 }
