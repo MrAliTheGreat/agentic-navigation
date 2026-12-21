@@ -95,3 +95,39 @@ describe("GET /api/trips", () => {
         expect(res.status).toBe(404);
     });
 });
+
+describe("DELETE /api/trips", () => {
+    it("deletes one trip and its stops, and keeps the others", async () => {
+        const first = await request(app).post("/api/trips").send(trip).set("Cookie", alice);
+        const second = await request(app).post("/api/trips").send(trip).set("Cookie", alice);
+
+        const res = await request(app).delete(`/api/trips/${first.body.trip.id}`).set("Cookie", alice);
+
+        expect(res.status).toBe(204);
+        expect((await request(app).get(`/api/trips/${first.body.trip.id}`).set("Cookie", alice)).status).toBe(404);
+        expect((await request(app).get(`/api/trips/${second.body.trip.id}`).set("Cookie", alice)).status).toBe(200);
+        const stops = await pool.query("SELECT 1 FROM trip_stops WHERE trip_id = $1", [first.body.trip.id]);
+        expect(stops.rowCount).toBe(0);
+    });
+
+    it("can't delete another user's trip", async () => {
+        const saved = await request(app).post("/api/trips").send(trip).set("Cookie", alice);
+
+        const res = await request(app).delete(`/api/trips/${saved.body.trip.id}`).set("Cookie", bob);
+
+        expect(res.status).toBe(404);
+        expect((await request(app).get(`/api/trips/${saved.body.trip.id}`).set("Cookie", alice)).status).toBe(200);
+    });
+
+    it("deletes all of one user's history and nobody else's", async () => {
+        await request(app).post("/api/trips").send(trip).set("Cookie", alice);
+        const bobs = await request(app).post("/api/trips").send(trip).set("Cookie", bob);
+
+        const res = await request(app).delete("/api/trips").set("Cookie", alice);
+
+        expect(res.status).toBe(204);
+        expect((await request(app).get("/api/trips").set("Cookie", alice)).body.trips).toEqual([]);
+        const bobsList = await request(app).get("/api/trips").set("Cookie", bob);
+        expect(bobsList.body.trips.map((saved: any) => saved.id)).toContain(bobs.body.trip.id);
+    });
+});

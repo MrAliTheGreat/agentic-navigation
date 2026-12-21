@@ -74,3 +74,14 @@ export async function createTrip(pool: Pool, userId: string, trip: NewTrip, stat
         return getTrip(client, userId, tripId);
     });
 }
+
+// Returns false when the user has no such trip. Its stops go with it (ON DELETE CASCADE).
+export async function deleteTrip(pool: Pool, userId: string, tripId: string) {
+    const result = await pool.query("DELETE FROM trips WHERE user_id = $1 AND id = $2", [userId, tripId]);
+    return result.rowCount === 1;
+}
+
+// Everything the user has, unconfirmed proposals included.
+export async function deleteAllTrips(pool: Pool, userId: string) {
+    await pool.query("DELETE FROM trips WHERE user_id = $1", [userId]);
+}

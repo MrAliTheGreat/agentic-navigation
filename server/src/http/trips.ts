@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
-import { createTrip, getTrip, listTrips } from "../db/trips";
+import { createTrip, deleteAllTrips, deleteTrip, getTrip, listTrips } from "../db/trips";
 import { HttpError } from "./errors";
 import { parseRequest } from "./validate";
 
@@ -23,6 +23,16 @@ const TripBody = z.object({
     stops: z.array(StopBody).min(1).max(11),
 });
 
+function tripNotFound() {
+    return new HttpError(404, "NOT_FOUND", "Trip not found");
+}
+
+// Postgres throws on an id that isn't a UUID, so it's turned away before the query.
+function parseTripId(id: string) {
+    if (!z.uuid().safeParse(id).success) throw tripNotFound();
+    return id;
+}
+
 export function tripsRouter(pool: Pool) {
     const router = Router();
 
@@ -37,10 +47,21 @@ export function tripsRouter(pool: Pool) {
     });
 
     router.get("/trips/:id", async (req, res) => {
-        const isUuid = z.uuid().safeParse(req.params.id).success;
-        const trip = isUuid ? await getTrip(pool, req.userId, req.params.id) : null;
-        if (!trip) throw new HttpError(404, "NOT_FOUND", "Trip not found");
+        const trip = await getTrip(pool, req.userId, parseTripId(req.params.id));
+        if (!trip) throw tripNotFound();
         res.json({ trip });
+    });
+
+    router.delete("/trips/:id", async (req, res) => {
+        const deleted = await deleteTrip(pool, req.userId, parseTripId(req.params.id));
+        if (!deleted) throw tripNotFound();
+        // 204 = done, with nothing to send back.
+        res.status(204).end();
+    });
+
+    router.delete("/trips", async (req, res) => {
+        await deleteAllTrips(pool, req.userId);
+        res.status(204).end();
     });
 
     return router;
