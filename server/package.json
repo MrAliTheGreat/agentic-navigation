@@ -7,10 +7,12 @@
         "start": "tsx src/index.ts",
         "db:migrate": "tsx src/db/run-migrations.ts",
         "smoke:google": "tsx scripts/smoke-google.ts",
+        "smoke:gemini": "tsx scripts/smoke-gemini.ts",
         "test": "vitest run",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
+        "@google/genai": "^3.12.0",
         "@googlemaps/polyline-codec": "^1.0.28",
         "cookie-parser": "^1.4.7",
         "express": "^5.3.0",
