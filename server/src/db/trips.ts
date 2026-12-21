@@ -51,28 +51,26 @@ export async function listTrips(pool: Pool, userId: string) {
     return result.rows;
 }
 
-export async function createTrip(pool: Pool, userId: string, trip: NewTrip, status: TripStatus) {
+export async function createTrip(client: PoolClient, userId: string, trip: NewTrip, status: TripStatus) {
     // An unconfirmed proposal is kept for a day; a trip in history for 30 days.
     const keepFor = status === "proposed" ? "24 hours" : "30 days";
 
-    return withTransaction(pool, async (client) => {
-        const inserted = await client.query(
-            `INSERT INTO trips (user_id, status, origin_label, deadline, distance_m, duration_s, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, now() + $7::interval)
-             RETURNING id`,
-            [userId, status, trip.originLabel, trip.deadline, trip.distanceM, trip.durationS, keepFor],
-        );
-        const tripId = inserted.rows[0].id as string;
+    const inserted = await client.query(
+        `INSERT INTO trips (user_id, status, origin_label, deadline, distance_m, duration_s, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + $7::interval)
+         RETURNING id`,
+        [userId, status, trip.originLabel, trip.deadline, trip.distanceM, trip.durationS, keepFor],
+    );
+    const tripId = inserted.rows[0].id as string;
 
-        for (const [position, stop] of trip.stops.entries()) {
-            await client.query(
-                `INSERT INTO trip_stops (trip_id, position, category, provider_place_id, name, address, lat, lng, dwell_min)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-                [tripId, position, stop.category, stop.providerPlaceId, stop.name, stop.address, stop.lat, stop.lng, stop.dwellMin],
-            );
-        }
-        return getTrip(client, userId, tripId);
-    });
+    for (const [position, stop] of trip.stops.entries()) {
+        await client.query(
+            `INSERT INTO trip_stops (trip_id, position, category, provider_place_id, name, address, lat, lng, dwell_min)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [tripId, position, stop.category, stop.providerPlaceId, stop.name, stop.address, stop.lat, stop.lng, stop.dwellMin],
+        );
+    }
+    return tripId;
 }
 
 // Returns false when the user has no such trip. Its stops go with it (ON DELETE CASCADE).
@@ -81,7 +79,37 @@ export async function deleteTrip(pool: Pool, userId: string, tripId: string) {
     return result.rowCount === 1;
 }
 
-// Everything the user has, unconfirmed proposals included.
 export async function deleteAllTrips(pool: Pool, userId: string) {
     await pool.query("DELETE FROM trips WHERE user_id = $1", [userId]);
+}
+
+type OnceRequest = { key: string; requestHash: Buffer; successStatus: number };
+
+export async function changeTripOnce(
+    pool: Pool,
+    userId: string,
+    { key, requestHash, successStatus }: OnceRequest,
+    change: (client: PoolClient) => Promise<string>,
+) {
+    return withTransaction(pool, async (client) => {
+        const claim = await client.query(
+            `INSERT INTO idempotency_keys (user_id, key, request_hash, response_status, response_body)
+             VALUES ($1, $2, $3, $4, '{}')
+             ON CONFLICT (user_id, key) DO NOTHING`,
+            [userId, key, requestHash, successStatus],
+        );
+        if (claim.rowCount === 1) {
+            const tripId = await change(client);
+            await client.query("UPDATE idempotency_keys SET response_body = $3 WHERE user_id = $1 AND key = $2", [userId, key, { tripId }]);
+        }
+
+        const result = await client.query(
+            `SELECT request_hash AS "requestHash", response_status AS status, response_body->>'tripId' AS "tripId"
+             FROM idempotency_keys WHERE user_id = $1 AND key = $2`,
+            [userId, key],
+        );
+        const stored = result.rows[0];
+        if (!requestHash.equals(stored.requestHash)) return "key_reused";
+        return { status: stored.status as number, trip: await getTrip(client, userId, stored.tripId) };
+    });
 }

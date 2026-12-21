@@ -1,7 +1,8 @@
-import { Router } from "express";
-import type { Pool } from "pg";
+import { createHash } from "node:crypto";
+import { type Request, type Response, Router } from "express";
+import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { createTrip, deleteAllTrips, deleteTrip, getTrip, listTrips } from "../db/trips";
+import { changeTripOnce, createTrip, deleteAllTrips, deleteTrip, getTrip, listTrips } from "../db/trips";
 import { HttpError } from "./errors";
 import { parseRequest } from "./validate";
 
@@ -23,6 +24,8 @@ const TripBody = z.object({
     stops: z.array(StopBody).min(1).max(11),
 });
 
+const IdempotencyHeader = z.object({ "idempotency-key": z.string().min(8).max(100) });
+
 function tripNotFound() {
     return new HttpError(404, "NOT_FOUND", "Trip not found");
 }
@@ -36,10 +39,27 @@ function parseTripId(id: string) {
 export function tripsRouter(pool: Pool) {
     const router = Router();
 
+    async function sendOnce(
+        req: Request,
+        res: Response,
+        successStatus: number,
+        body: unknown,
+        change: (client: PoolClient) => Promise<string>,
+    ) {
+        const key = parseRequest(IdempotencyHeader, req.headers)["idempotency-key"];
+        const requestHash = createHash("sha256").update(`${req.method} ${req.path} ${JSON.stringify(body)}`).digest();
+
+        const result = await changeTripOnce(pool, req.userId, { key, requestHash, successStatus }, change);
+        if (result === "key_reused") {
+            throw new HttpError(422, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for a different request");
+        }
+        if (!result.trip) throw tripNotFound();
+        res.status(result.status).json({ trip: result.trip });
+    }
+
     router.post("/trips", async (req, res) => {
         const body = parseRequest(TripBody, req.body);
-        const trip = await createTrip(pool, req.userId, body, "confirmed");
-        res.status(201).json({ trip });
+        await sendOnce(req, res, 201, body, (client) => createTrip(client, req.userId, body, "confirmed"));
     });
 
     router.get("/trips", async (req, res) => {
@@ -55,7 +75,6 @@ export function tripsRouter(pool: Pool) {
     router.delete("/trips/:id", async (req, res) => {
         const deleted = await deleteTrip(pool, req.userId, parseTripId(req.params.id));
         if (!deleted) throw tripNotFound();
-        // 204 = done, with nothing to send back.
         res.status(204).end();
     });
 
