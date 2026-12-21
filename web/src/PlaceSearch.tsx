@@ -6,6 +6,23 @@ type Props = { label: string; near?: LatLng; initialText?: string; onPick: (plac
 
 type SearchResult = { places: Place[]; simulated: boolean };
 
+type PlaceListProps<T> = { places: T[]; disabled?: boolean; onPick: (place: T) => void };
+
+export function PlaceList<T extends { name: string; address: string | null }>({ places, disabled, onPick }: PlaceListProps<T>) {
+    return (
+        <ul className="places">
+            {places.map((place, index) => (
+                <li key={index}>
+                    <button type="button" disabled={disabled} onClick={() => onPick(place)}>
+                        <strong>{place.name}</strong>
+                        <span>{place.address}</span>
+                    </button>
+                </li>
+            ))}
+        </ul>
+    );
+}
+
 export function PlaceSearch({ label, near, initialText = "", onPick }: Props) {
     const [text, setText] = useState(initialText);
     const [result, setResult] = useState<SearchResult | null>(null);
@@ -39,16 +56,7 @@ export function PlaceSearch({ label, near, initialText = "", onPick }: Props) {
             {error && <p className="error">{error}</p>}
             {result?.places.length === 0 && <p>No places found. Try a fuller name or an address.</p>}
             {result?.simulated && <p className="note">Simulated places, not real data.</p>}
-            <ul className="places">
-                {result?.places.map((place) => (
-                    <li key={place.id}>
-                        <button type="button" onClick={() => pick(place)}>
-                            <strong>{place.name}</strong>
-                            <span>{place.address}</span>
-                        </button>
-                    </li>
-                ))}
-            </ul>
+            {result && <PlaceList places={result.places} onPick={pick} />}
         </div>
     );
 }

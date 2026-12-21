@@ -1,9 +1,13 @@
-import { type SubmitEvent, useState } from "react";
+import { type KeyboardEvent, type SubmitEvent, useState } from "react";
 import { api, useAction } from "./api";
+import { PlaceList } from "./PlaceSearch";
 import type { Origin } from "./StartingPoint";
 
-type PlanReply = { conversationId: string } & (
-    | { kind: "clarify"; question: string }
+// A real place the server found. The AI knows it by its ref.
+type Option = { ref: string; name: string; address: string | null };
+
+type PlanReply = { conversationId: string; simulated: boolean } & (
+    | { kind: "clarify"; question: string; options: Option[] }
     | { kind: "proposal"; trip: { stops: { name: string }[] } }
     | { kind: "fallback" }
 );
@@ -15,20 +19,38 @@ export function PlannerSection({ origin, onFallback }: Props) {
     const [reply, setReply] = useState<PlanReply | null>(null);
     const { busy, error, run } = useAction();
 
-    function send(event: SubmitEvent) {
-        event.preventDefault();
+    // searchText is what goes into the manual search if the AI fails.
+    function ask(message: string, searchText: string) {
         run(async () => {
             const answer = await api<PlanReply>("POST", "/plan", {
-                message: text,
+                message,
                 origin,
                 utcOffsetMin: -new Date().getTimezoneOffset(),
                 conversationId: reply?.conversationId,
             });
             setReply(answer);
-            if (answer.kind === "fallback") onFallback(text);
+            if (answer.kind === "fallback") onFallback(searchText);
             else setText("");
         });
     }
+
+    function send(event: SubmitEvent) {
+        event.preventDefault();
+        if (text.trim() && !busy) ask(text, text);
+    }
+
+    function sendOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+        if (event.key !== "Enter" || event.shiftKey) return;
+        event.preventDefault();
+        event.currentTarget.form?.requestSubmit();
+    }
+
+    function choose({ ref, name, address }: Option) {
+        ask(`${name}, ${address ?? "no address"} (${ref})`, name);
+    }
+
+    let label = "Where to, and what do you need on the way?";
+    if (reply?.kind === "clarify") label = reply.options.length > 0 ? "Or type your answer" : "Your answer";
 
     return (
         <section>
@@ -36,6 +58,8 @@ export function PlannerSection({ origin, onFallback }: Props) {
             {reply?.kind === "clarify" && (
                 <>
                     <p className="ai-question">{reply.question}</p>
+                    {reply.simulated && reply.options.length > 0 && <p className="note">Simulated places, not real data.</p>}
+                    <PlaceList places={reply.options} disabled={busy} onPick={choose} />
                     {!origin && <p className="note">Set your starting point above, then send your request again.</p>}
                 </>
             )}
@@ -46,10 +70,11 @@ export function PlannerSection({ origin, onFallback }: Props) {
 
             <form className="chat" onSubmit={send}>
                 <label>
-                    {reply?.kind === "clarify" ? "Your answer" : "Where to, and what do you need on the way?"}
+                    {label}
                     <textarea
                         value={text}
                         onChange={(event) => setText(event.target.value)}
+                        onKeyDown={sendOnEnter}
                         rows={3}
                         maxLength={500}
                         placeholder="Take me to the Avalon Mall, stop for gas, and be there by 4:30 pm"
