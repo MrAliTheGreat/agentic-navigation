@@ -1,11 +1,11 @@
-import { AdvancedMarker, APILoadingStatus, APIProvider, Map, useApiLoadingStatus, useMap } from "@vis.gl/react-google-maps";
+import { AdvancedMarker, APILoadingStatus, APIProvider, Map, Polyline, useApiLoadingStatus, useMap } from "@vis.gl/react-google-maps";
 import { useEffect } from "react";
 import type { LatLng, Place } from "../../server/src/maps/provider";
 
 const BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY;
 const DOWNTOWN_ST_JOHNS = { lat: 47.5615, lng: -52.7126 };
 
-type Props = { origin: LatLng | null; stops: Place[] };
+type Props = { origin: LatLng | null; stops: Place[]; path: LatLng[] | null };
 
 export function MapView(props: Props) {
     if (!BROWSER_KEY) {
@@ -44,11 +44,11 @@ function MapOrMessage(props: Props) {
     );
 }
 
-function TripMarkers({ origin, stops }: Props) {
+function TripMarkers({ origin, stops, path }: Props) {
     const map = useMap();
 
     useEffect(() => {
-        const points = stops.map((stop) => stop.location);
+        const points = [...stops.map((stop) => stop.location), ...(path ?? [])];
         if (origin) points.push(origin);
         if (!map || points.length === 0) return;
 
@@ -60,10 +60,11 @@ function TripMarkers({ origin, stops }: Props) {
         const lngs = points.map((point) => point.lng);
         const box = { north: Math.max(...lats), south: Math.min(...lats), east: Math.max(...lngs), west: Math.min(...lngs) };
         map.fitBounds(box, 60);
-    }, [map, origin, stops]);
+    }, [map, origin, stops, path]);
 
     return (
         <>
+            {path && <Polyline path={path} strokeColor="#1a5fd0" strokeWeight={5} strokeOpacity={0.8} />}
             {origin && (
                 <AdvancedMarker position={origin} title="Starting point">
                     <div className="origin-dot" />

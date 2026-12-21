@@ -147,6 +147,11 @@ h1 {
     font-size: 0.85rem;
 }
 
+.panel p.route-summary {
+    margin-bottom: 0.25rem;
+    font-size: 1.1rem;
+}
+
 .stop-pin {
     width: 26px;
     height: 26px;

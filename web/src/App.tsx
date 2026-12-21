@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Place } from "../../server/src/maps/provider";
 import { MapView } from "./MapView";
 import { PlaceSearch } from "./PlaceSearch";
+import { type PlannedRoute, RouteSection } from "./RouteSection";
 import { type Origin, StartingPoint } from "./StartingPoint";
 
 // Google charges more for a route with more than 10 stops before the destination.
@@ -10,6 +11,9 @@ const MAX_STOPS = 11;
 export function App() {
     const [origin, setOrigin] = useState<Origin | null>(null);
     const [stops, setStops] = useState<Place[]>([]);
+    const [latestRoute, setLatestRoute] = useState<PlannedRoute | null>(null);
+
+    const planned = latestRoute?.origin === origin && latestRoute?.stops === stops ? latestRoute : null;
 
     function addStop(place: Place) {
         setStops([...stops.slice(0, -1), place, ...stops.slice(-1)]);
@@ -48,8 +52,9 @@ export function App() {
                         />
                     )}
                 </section>
+                <RouteSection origin={origin} stops={stops} planned={planned} onPlan={setLatestRoute} />
             </aside>
-            <MapView origin={origin?.location ?? null} stops={stops} />
+            <MapView origin={origin?.location ?? null} stops={stops} path={planned?.route.path ?? null} />
         </div>
     );
 }
