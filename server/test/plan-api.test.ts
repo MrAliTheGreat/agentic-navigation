@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolCall } from "../src/ai/model";
 import { createApp } from "../src/app";
 import { createPool } from "../src/db/pool";
+import { redact } from "../src/db/traces";
 import { createFakeMapsProvider } from "../src/maps/fake";
 import { testDatabaseUrl } from "./helpers/db";
 import { createScriptedModel } from "./helpers/scripted-model";
@@ -31,6 +32,8 @@ beforeEach(() => {
 
 afterAll(async () => {
     await pool.query("DELETE FROM users");
+    // Other test files use this table too.
+    await pool.query("DELETE FROM evaluation_events WHERE model = 'scripted'");
     await pool.end();
 });
 
@@ -133,5 +136,73 @@ describe("POST /api/plan", () => {
         for (let i = 0; i < 10; i++) expect((await ask(alice)).status).toBe(200);
         expect((await ask(alice)).status).toBe(429);
         expect((await ask(await newUser())).status).toBe(200);
+    });
+});
+
+describe("traces", () => {
+    const tracesOf = async (conversationId: string) =>
+        (await pool.query("SELECT * FROM evaluation_events WHERE conversation_id = $1 ORDER BY created_at", [conversationId])).rows;
+
+    it("records every request without saying who or where the user is", async () => {
+        const { ask, newUser } = await setUp([find, question, new Error("Gemini is down")]);
+        const alice = await newUser();
+        const { conversationId } = (await ask(alice, { message: "The mall, then 12 Elm Street. Call me on 709-555-0123." })).body;
+        await ask(alice, { message: "The first", conversationId });
+
+        const [first, second] = await tracesOf(conversationId);
+
+        expect(first).toMatchObject({
+            source: "live",
+            model: "scripted",
+            prompt_version: "planner.v1",
+            outcome: "clarify",
+            tool_calls: [
+                { name: "geocode_place", outcome: "ok" },
+                { name: "ask_user", outcome: "ask" },
+            ],
+            tokens_in: 200,
+            tokens_out: 40,
+            cost_usd: "0.000200",
+            redacted_payload: { message: "The mall, then [address]. Call me on [phone]." },
+        });
+        expect(second).toMatchObject({ outcome: "fallback", tool_calls: [], redacted_payload: { fallbackReason: "Gemini is down" } });
+        // Not the starting point either.
+        expect(JSON.stringify([first, second])).not.toMatch(/47\.56|Current location/);
+    });
+
+    it("still answers the user when the trace can't be saved", async () => {
+        const { ask, newUser } = await setUp([find, question]);
+        const alice = await newUser();
+        const query = pool.query.bind(pool) as any;
+        const spy = vi.spyOn(pool, "query").mockImplementation(((sql: string, values: unknown[]) =>
+            sql.includes("evaluation_events") ? Promise.reject(new Error("disk full")) : query(sql, values)) as any);
+
+        const res = await ask(alice);
+        spy.mockRestore();
+
+        expect(res.body.kind).toBe("clarify");
+        expect(vi.mocked(console.error).mock.calls.flat()).toContain("disk full");
+    });
+});
+
+describe("redact", () => {
+    it.each([
+        ["Send it to jane.doe+maps@mail.example.ca please", "Send it to [email] please"],
+        ["I'm at 47.5615, -52.7126", "I'm at [coordinate], [coordinate]"],
+        ["Call (709) 555-0123 or 555-0123", "Call [phone] or [phone]"],
+        ["Call +44 20 7946 0958", "Call [phone]"],
+        ["Pick up my son at 12B Old Mill Road, A1B 2C3", "Pick up my son at [address], [postal code]"],
+        ["Avalon Mall, 48 Kenmount Rd, St. John's, NL (place:p1)", "Avalon Mall, [address], St. John's, NL (place:p1)"],
+    ])("hides personal data in %j", (text, expected) => {
+        expect(redact(text)).toBe(expected);
+    });
+
+    it.each([
+        "Take me to the mall, stop for gas, and be there by 4:30 pm",
+        "Arrive in 20 minutes, then drive to a coffee shop on Water Street",
+        "Leave at 4 pm and avoid the main road",
+        "Within 1.5 km of the 2 nearest pharmacies",
+    ])("leaves %j alone", (text) => {
+        expect(redact(text)).toBe(text);
     });
 });

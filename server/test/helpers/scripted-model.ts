@@ -11,7 +11,7 @@ export function createScriptedModel(steps: (ToolCall[] | Error)[]) {
             requests.push(structuredClone(request));
             if (!step) throw new Error(`The script has only ${steps.length} steps`);
             if (step instanceof Error) throw step;
-            return { toolCalls: step, raw: step, usage: { tokensIn: 100, tokensOut: 20 } };
+            return { toolCalls: step, raw: step, usage: { tokensIn: 100, tokensOut: 20, costUsd: 0.0001 } };
         },
     };
     return { model, requests };

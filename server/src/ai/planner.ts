@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { LatLng, MapsProvider, Place } from "../maps/provider";
 import { type Conversation, addPlace } from "./conversations";
-import type { ModelAdapter, ModelResponse } from "./model";
+import type { ModelAdapter } from "./model";
 import { type DraftTrip, type Schedule, type Stop, clockTime, scheduleTrip } from "./schedule";
 import { type ToolOutcome, runTool, toolDefinitions } from "./tools";
 
@@ -52,14 +52,36 @@ function userText({ message, currentTrip, conversation, utcOffsetMin }: PlanRequ
     return `${message}\n\nMy current trip: ${JSON.stringify(trip)}`;
 }
 
+// What one request took.
+export type Trace = {
+    toolCalls: { name: string; outcome: ToolOutcome["kind"] }[];
+    latencyMs: number;
+    tokensIn: number;
+    tokensOut: number;
+    costUsd: number;
+};
+
 function resultForModel(outcome: ToolOutcome) {
     if (outcome.kind === "ok") return outcome.result;
     if (outcome.kind === "ask" || outcome.kind === "save") return { status: "shown to the user" };
     return { error: outcome.message };
 }
 
+export async function planTrip(request: PlanRequest, model: ModelAdapter, maps: MapsProvider) {
+    const trace: Trace = { toolCalls: [], latencyMs: 0, tokensIn: 0, tokensOut: 0, costUsd: 0 };
+    const startedAt = Date.now();
+    let reply: PlannerReply;
+    try {
+        reply = await findReply(request, model, maps, trace);
+    } catch (err) {
+        reply = { kind: "fallback", reason: (err as Error).message };
+    }
+    trace.latencyMs = Date.now() - startedAt;
+    return { reply, trace };
+}
+
 // Lets the model call tools, step by step, until it asks the user something or proposes a trip.
-export async function planTrip(request: PlanRequest, model: ModelAdapter, maps: MapsProvider): Promise<PlannerReply> {
+async function findReply(request: PlanRequest, model: ModelAdapter, maps: MapsProvider, trace: Trace): Promise<PlannerReply> {
     const { origin, utcOffsetMin, conversation, currentTrip } = request;
     const system = systemPrompt({ hasOrigin: origin !== null, changesTrip: currentTrip !== undefined });
     const stopAt = Date.now() + TOTAL_LIMIT_MS;
@@ -67,16 +89,16 @@ export async function planTrip(request: PlanRequest, model: ModelAdapter, maps: 
 
     for (let step = 1; step <= MAX_STEPS && Date.now() < stopAt; step++) {
         const timeoutMs = Math.min(MODEL_LIMIT_MS, stopAt - Date.now());
-        let answer: ModelResponse;
-        try {
-            answer = await model.generate({ system, messages: conversation.messages, tools: toolDefinitions, timeoutMs });
-        } catch (err) {
-            return { kind: "fallback", reason: (err as Error).message };
-        }
+        const answer = await model.generate({ system, messages: conversation.messages, tools: toolDefinitions, timeoutMs });
+        trace.tokensIn += answer.usage.tokensIn;
+        trace.tokensOut += answer.usage.tokensOut;
+        trace.costUsd += answer.usage.costUsd;
+
         const calls = answer.toolCalls;
         if (calls.length > MAX_CALLS_PER_STEP) return { kind: "fallback", reason: `The model made ${calls.length} tool calls at once` };
 
         const outcomes = await Promise.all(calls.map((call) => runTool(call, { maps, conversation, origin })));
+        trace.toolCalls.push(...calls.map(({ name }, i) => ({ name, outcome: outcomes[i].kind })));
         conversation.messages.push(
             { role: "model", raw: answer.raw },
             { role: "tools", results: calls.map(({ id, name }, i) => ({ id, name, result: resultForModel(outcomes[i]) })) },

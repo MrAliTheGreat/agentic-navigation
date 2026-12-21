@@ -56,7 +56,7 @@ describe("gemini adapter", () => {
             { id: "g1", name: "geocode_place", args: { query: "mall" } },
             { id: undefined, name: "search_nearby_places", args: { query: "gas" } },
         ]);
-        expect(answer.usage).toEqual({ tokensIn: 900, tokensOut: 42 });
+        expect(answer.usage).toEqual({ tokensIn: 900, tokensOut: 42, costUsd: expect.closeTo((900 * 0.3 + 42 * 2.5) / 1_000_000, 9) });
     });
 
     it("sends its signed turn back unchanged, followed by all results in one message", async () => {

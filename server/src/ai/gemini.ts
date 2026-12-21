@@ -3,6 +3,11 @@ import type { ModelAdapter, ModelMessage } from "./model";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
+const USD_PER_MILLION_TOKENS: Record<string, { input: number; output: number }> = {
+    "gemini-3.5-flash-lite": { input: 0.3, output: 2.5 },
+    "gemini-3.1-flash-lite": { input: 0.25, output: 1.5 },
+};
+
 export type GeminiOptions = {
     projectId: string;
     model?: string;
@@ -24,6 +29,9 @@ function geminiContent(message: ModelMessage): Content {
 }
 
 export function createGeminiModel({ projectId, model = DEFAULT_GEMINI_MODEL, fetch, googleAuthOptions }: GeminiOptions): ModelAdapter {
+    const price = USD_PER_MILLION_TOKENS[model];
+    if (!price) throw new Error(`The price of ${model} is unknown. Add it to gemini.ts.`);
+
     const gemini = new GoogleGenAI({
         enterprise: true,
         project: projectId,
@@ -57,10 +65,12 @@ export function createGeminiModel({ projectId, model = DEFAULT_GEMINI_MODEL, fet
             if (toolCalls.length === 0) throw new Error(`Gemini made no tool call (${candidate?.finishReason ?? "no reason given"})`);
 
             const { promptTokenCount = 0, candidatesTokenCount = 0, thoughtsTokenCount = 0 } = response.usageMetadata ?? {};
+            const tokensIn = promptTokenCount;
+            const tokensOut = candidatesTokenCount + thoughtsTokenCount;
             return {
                 toolCalls: toolCalls.map(({ id, name = "", args }) => ({ id, name, args })),
                 raw: candidate.content,
-                usage: { tokensIn: promptTokenCount, tokensOut: candidatesTokenCount + thoughtsTokenCount },
+                usage: { tokensIn, tokensOut, costUsd: (tokensIn * price.input + tokensOut * price.output) / 1_000_000 },
             };
         },
     };

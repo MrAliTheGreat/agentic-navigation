@@ -13,13 +13,14 @@ function setUp(steps: (ToolCall[] | Error)[], faults: FakeFaults = {}) {
     const { model, requests } = createScriptedModel(steps);
     const maps = createFakeMapsProvider(faults);
     const conversation = newConversation("alice");
-    const plan = (message: string) => planTrip({ message, origin: downtown, utcOffsetMin: -210, conversation }, model, maps);
+    const planWithTrace = (message: string) => planTrip({ message, origin: downtown, utcOffsetMin: -210, conversation }, model, maps);
+    const plan = async (message: string) => (await planWithTrace(message)).reply;
     // What the tools answered in the step before the given request.
     const resultsBefore = (request: number) => {
         const last: any = requests[request].messages.at(-1);
         return last.results.map((result: any) => result.result);
     };
-    return { plan, requests, resultsBefore };
+    return { plan, planWithTrace, requests, resultsBefore };
 }
 
 const findMall = { name: "geocode_place", args: { query: "Avalon Mall" } };
@@ -66,7 +67,7 @@ describe("planTrip", () => {
         const { model, requests } = createScriptedModel([[findPharmacy], [sameOrder], [save({ arrive_by: "16:30" })]]);
         vi.useFakeTimers({ now: new Date("2026-12-21T18:00:00Z") });
 
-        const reply: any = await planTrip(
+        const { reply }: any = await planTrip(
             {
                 message: "Add a pharmacy after the gas station, but keep my deadline",
                 origin: downtown,
@@ -91,6 +92,24 @@ describe("planTrip", () => {
         // The model gave no minutes, so the old stops keep theirs and the new one gets typical ones.
         expect(reply.trip.stops.map((stop: any) => [stop.name, stop.minutes])).toEqual([["Gas", 5], ["Water Street Pharmacy", 10], ["Mall", 0]]);
         expect(reply.schedule.deadline).toEqual(new Date("2026-12-21T20:00:00Z"));
+    });
+
+    it("keeps track of the tools, tokens and cost of a request, also when it fails", async () => {
+        const { planWithTrace } = setUp([[findMall], [route("place:p99")], new Error("Gemini is down")]);
+
+        const { reply, trace } = await planWithTrace("Avalon Mall");
+
+        expect(reply).toEqual({ kind: "fallback", reason: "Gemini is down" });
+        expect(trace).toEqual({
+            toolCalls: [
+                { name: "geocode_place", outcome: "ok" },
+                { name: "compute_route", outcome: "invalid" },
+            ],
+            tokensIn: 200,
+            tokensOut: 40,
+            costUsd: expect.closeTo(0.0002),
+            latencyMs: expect.any(Number),
+        });
     });
 
     it("recovers when a tool fails", async () => {
@@ -128,11 +147,13 @@ describe("planTrip", () => {
             generate: async ({ timeoutMs }: { timeoutMs: number }) => {
                 timeouts.push(timeoutMs);
                 vi.advanceTimersByTime(9_000);
-                return { toolCalls: [findMall], raw: null, usage: { tokensIn: 0, tokensOut: 0 } };
+                return { toolCalls: [findMall], raw: null, usage: { tokensIn: 0, tokensOut: 0, costUsd: 0 } };
             },
         };
         const request = { message: "Avalon Mall", origin: downtown, utcOffsetMin: 0, conversation: newConversation("alice") };
-        expect(await planTrip(request, slow, createFakeMapsProvider())).toMatchObject({ kind: "fallback" });
+        const { reply, trace } = await planTrip(request, slow, createFakeMapsProvider());
+        expect(reply.kind).toBe("fallback");
+        expect(trace.latencyMs).toBe(27_000);
         expect(timeouts).toEqual([10_000, 10_000, 7_000]);
     });
 });

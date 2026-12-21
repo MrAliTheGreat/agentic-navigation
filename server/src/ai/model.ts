@@ -16,7 +16,7 @@ export type ModelRequest = {
 export type ModelResponse = {
     toolCalls: ToolCall[];
     raw: unknown;
-    usage: { tokensIn: number; tokensOut: number };
+    usage: { tokensIn: number; tokensOut: number; costUsd: number };
 };
 
 export interface ModelAdapter {

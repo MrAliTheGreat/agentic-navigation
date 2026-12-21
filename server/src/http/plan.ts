@@ -3,8 +3,9 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { createConversationStore } from "../ai/conversations";
 import type { ModelAdapter } from "../ai/model";
-import { planTrip } from "../ai/planner";
+import { PROMPT_VERSION, planTrip } from "../ai/planner";
 import { withTransaction } from "../db/pool";
+import { saveTrace } from "../db/traces";
 import { createTrip, getTrip } from "../db/trips";
 import { HttpError, parseRequest } from "../errors";
 import type { MapsProvider } from "../maps/provider";
@@ -41,7 +42,13 @@ export function planRouter(pool: Pool, maps: MapsProvider, model: ModelAdapter) 
         const currentTrip = tripId ? await findCurrentTrip(pool, req.userId, tripId, visitedStops) : undefined;
 
         const planRequest = { message, origin: origin?.location ?? null, utcOffsetMin, conversation, currentTrip };
-        const reply = await planTrip(planRequest, model, maps);
+        const { reply, trace } = await planTrip(planRequest, model, maps);
+
+        const about = { conversationId: conversation.id, promptVersion: PROMPT_VERSION, model: model.name, outcome: reply.kind };
+        const fallbackReason = reply.kind === "fallback" ? reply.reason : undefined;
+        await saveTrace(pool, { ...about, ...trace, message, fallbackReason }).catch((err) =>
+            console.error(`[${req.id}] The trace wasn't saved:`, err.message),
+        );
 
         const shared = { kind: reply.kind, conversationId: conversation.id, simulated: maps.simulated };
         if (reply.kind === "clarify") {

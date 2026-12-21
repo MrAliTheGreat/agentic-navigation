@@ -1,4 +1,3 @@
-// Plans one trip with the real Gemini and simulated places: about 4 calls, well under one cent. Run: npm run smoke:gemini
 import { newConversation } from "../src/ai/conversations";
 import { createGeminiModel } from "../src/ai/gemini";
 import { planTrip } from "../src/ai/planner";
@@ -19,9 +18,8 @@ const request = {
     utcOffsetMin: -210,
     conversation: newConversation("smoke-test"),
 };
-const startedAt = Date.now();
-const reply = await planTrip(request, model, createFakeMapsProvider());
-console.log(`${model.name} answered with a ${reply.kind} after ${Date.now() - startedAt} ms`);
+const { reply, trace } = await planTrip(request, model, createFakeMapsProvider());
+console.log(`${model.name} answered with a ${reply.kind} after ${trace.latencyMs} ms, for $${trace.costUsd.toFixed(5)}`);
 
 if (reply.kind !== "proposal") {
     console.error(reply);
