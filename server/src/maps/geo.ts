@@ -3,9 +3,15 @@ import type { LatLng } from "./provider";
 const EARTH_RADIUS_M = 6_371_000;
 const METERS_PER_DEGREE = (2 * Math.PI * EARTH_RADIUS_M) / 360;
 
-export function distanceM(a: LatLng, b: LatLng) {
+// How many metres b is to the east (x) and to the north (y) of a.
+export function offsetM(a: LatLng, b: LatLng) {
     const x = (b.lng - a.lng) * METERS_PER_DEGREE * Math.cos((a.lat * Math.PI) / 180);
     const y = (b.lat - a.lat) * METERS_PER_DEGREE;
+    return { x, y };
+}
+
+export function distanceM(a: LatLng, b: LatLng) {
+    const { x, y } = offsetM(a, b);
     return Math.hypot(x, y);
 }
 

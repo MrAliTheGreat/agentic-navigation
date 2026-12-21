@@ -5,6 +5,7 @@
     "scripts": {
         "dev": "vite",
         "dev:vm": "vite --host",
+        "test": "vitest run",
         "typecheck": "tsc --noEmit"
     },
     "devDependencies": {
@@ -12,7 +13,8 @@
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.3.1",
         "typescript": "^7.1.2",
-        "vite": "^8.4.4"
+        "vite": "^8.4.4",
+        "vitest": "^5.1.2"
     },
     "dependencies": {
         "@vis.gl/react-google-maps": "^1.10.2",
