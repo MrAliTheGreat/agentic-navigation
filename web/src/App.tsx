@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Place } from "../../server/src/maps/provider";
+import { HistorySection } from "./HistorySection";
 import { MapView } from "./MapView";
 import { PlaceSearch } from "./PlaceSearch";
 import { type PlannedRoute, RouteSection } from "./RouteSection";
@@ -12,6 +13,7 @@ export function App() {
     const [origin, setOrigin] = useState<Origin | null>(null);
     const [stops, setStops] = useState<Place[]>([]);
     const [latestRoute, setLatestRoute] = useState<PlannedRoute | null>(null);
+    const [savedCount, setSavedCount] = useState(0);
 
     const planned = latestRoute?.origin === origin && latestRoute?.stops === stops ? latestRoute : null;
 
@@ -52,7 +54,14 @@ export function App() {
                         />
                     )}
                 </section>
-                <RouteSection origin={origin} stops={stops} planned={planned} onPlan={setLatestRoute} />
+                <RouteSection
+                    origin={origin}
+                    stops={stops}
+                    planned={planned}
+                    onPlan={setLatestRoute}
+                    onSaved={() => setSavedCount(savedCount + 1)}
+                />
+                <HistorySection savedCount={savedCount} />
             </aside>
             <MapView origin={origin?.location ?? null} stops={stops} path={planned?.route.path ?? null} />
         </div>

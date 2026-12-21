@@ -17,18 +17,19 @@ type Props = {
     stops: Place[];
     planned: PlannedRoute | null;
     onPlan: (planned: PlannedRoute) => void;
+    onSaved: () => void;
 };
 
-function distanceText(meters: number) {
+export function distanceText(meters: number) {
     return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
-function durationText(seconds: number) {
+export function durationText(seconds: number) {
     const minutes = Math.max(1, Math.round(seconds / 60));
     return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-export function RouteSection({ origin, stops, planned, onPlan }: Props) {
+export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [savedKey, setSavedKey] = useState<string | null>(null);
@@ -68,6 +69,7 @@ export function RouteSection({ origin, stops, planned, onPlan }: Props) {
         };
         await api("POST", "/trips", trip, { "Idempotency-Key": saveKey });
         setSavedKey(saveKey);
+        onSaved();
     }
 
     return (
