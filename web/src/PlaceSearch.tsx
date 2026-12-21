@@ -2,12 +2,12 @@ import { type SubmitEvent, useState } from "react";
 import type { LatLng, Place } from "../../server/src/maps/provider";
 import { api, useAction } from "./api";
 
-type Props = { label: string; near?: LatLng; onPick: (place: Place) => void };
+type Props = { label: string; near?: LatLng; initialText?: string; onPick: (place: Place) => void };
 
 type SearchResult = { places: Place[]; simulated: boolean };
 
-export function PlaceSearch({ label, near, onPick }: Props) {
-    const [text, setText] = useState("");
+export function PlaceSearch({ label, near, initialText = "", onPick }: Props) {
+    const [text, setText] = useState(initialText);
     const [result, setResult] = useState<SearchResult | null>(null);
     const { busy, error, run } = useAction();
 

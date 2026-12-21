@@ -3,6 +3,7 @@ import type { Place } from "../../server/src/maps/provider";
 import { HistorySection } from "./HistorySection";
 import { MapView } from "./MapView";
 import { PlaceSearch } from "./PlaceSearch";
+import { PlannerSection } from "./PlannerSection";
 import { type PlannedRoute, RouteSection } from "./RouteSection";
 import { type Origin, StartingPoint } from "./StartingPoint";
 
@@ -14,6 +15,8 @@ export function App() {
     const [stops, setStops] = useState<Place[]>([]);
     const [latestRoute, setLatestRoute] = useState<PlannedRoute | null>(null);
     const [savedCount, setSavedCount] = useState(0);
+    // What the user asked the AI when it failed. It goes into the manual search, so they don't have to type it again.
+    const [failedRequest, setFailedRequest] = useState("");
 
     const planned = latestRoute?.origin === origin && latestRoute?.stops === stops ? latestRoute : null;
 
@@ -26,8 +29,9 @@ export function App() {
             <aside className="panel">
                 <h1>Agentic Navigation</h1>
                 <StartingPoint origin={origin} onChange={setOrigin} />
+                <PlannerSection origin={origin} onFallback={setFailedRequest} />
                 <section>
-                    <h2>Your trip</h2>
+                    <h2>Plan it yourself</h2>
                     <ol className="stops">
                         {stops.map((stop, index) => (
                             <li key={`${index}-${stop.id}`}>
@@ -48,6 +52,9 @@ export function App() {
                     </ol>
                     {stops.length < MAX_STOPS && (
                         <PlaceSearch
+                            // A new key makes the search start again with the new text.
+                            key={failedRequest}
+                            initialText={failedRequest.slice(0, 200)}
                             label={stops.length === 0 ? "Where do you want to go?" : "Add a stop on the way"}
                             near={origin?.location}
                             onPick={addStop}

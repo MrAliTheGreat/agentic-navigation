@@ -103,6 +103,36 @@ h1 {
     font-size: 1rem;
 }
 
+.chat label {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.chat textarea {
+    display: block;
+    width: 100%;
+    margin-top: 0.25rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    font-size: 1rem;
+    resize: vertical;
+}
+
+.chat button.link {
+    margin-left: 0.75rem;
+}
+
+.ai-question {
+    padding: 0.6rem 0.75rem;
+    border-radius: 6px;
+    background: #eef3fc;
+}
+
 .places {
     margin: 0 0 0.75rem;
     padding: 0;
