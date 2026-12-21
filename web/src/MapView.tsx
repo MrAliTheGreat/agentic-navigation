@@ -1,24 +1,24 @@
 import { AdvancedMarker, APILoadingStatus, APIProvider, Map, useApiLoadingStatus, useMap } from "@vis.gl/react-google-maps";
 import { useEffect } from "react";
-import type { LatLng } from "../../server/src/maps/provider";
+import type { LatLng, Place } from "../../server/src/maps/provider";
 
 const BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY;
 const DOWNTOWN_ST_JOHNS = { lat: 47.5615, lng: -52.7126 };
 
-type Props = { origin: LatLng | null };
+type Props = { origin: LatLng | null; stops: Place[] };
 
-export function MapView({ origin }: Props) {
+export function MapView(props: Props) {
     if (!BROWSER_KEY) {
         return <p className="map-message">The map needs VITE_GOOGLE_MAPS_BROWSER_KEY in .env. Restart Vite after adding it.</p>;
     }
     return (
         <APIProvider apiKey={BROWSER_KEY}>
-            <MapOrMessage origin={origin} />
+            <MapOrMessage {...props} />
         </APIProvider>
     );
 }
 
-function MapOrMessage({ origin }: Props) {
+function MapOrMessage(props: Props) {
     const status = useApiLoadingStatus();
     if (status === APILoadingStatus.AUTH_FAILURE) {
         return <p className="map-message">Google refused the map key. Check its restrictions, and open the app at http://localhost:5173.</p>;
@@ -39,17 +39,41 @@ function MapOrMessage({ origin }: Props) {
             fullscreenControl={false}
             clickableIcons={false}
         >
-            {origin && <OriginMarker location={origin} />}
+            <TripMarkers {...props} />
         </Map>
     );
 }
 
-function OriginMarker({ location }: { location: LatLng }) {
+function TripMarkers({ origin, stops }: Props) {
     const map = useMap();
-    useEffect(() => map?.panTo(location), [map, location]);
+
+    useEffect(() => {
+        const points = stops.map((stop) => stop.location);
+        if (origin) points.push(origin);
+        if (!map || points.length === 0) return;
+
+        if (points.length === 1) {
+            map.panTo(points[0]);
+            return;
+        }
+        const lats = points.map((point) => point.lat);
+        const lngs = points.map((point) => point.lng);
+        const box = { north: Math.max(...lats), south: Math.min(...lats), east: Math.max(...lngs), west: Math.min(...lngs) };
+        map.fitBounds(box, 60);
+    }, [map, origin, stops]);
+
     return (
-        <AdvancedMarker position={location} title="Starting point">
-            <div className="origin-dot" />
-        </AdvancedMarker>
+        <>
+            {origin && (
+                <AdvancedMarker position={origin} title="Starting point">
+                    <div className="origin-dot" />
+                </AdvancedMarker>
+            )}
+            {stops.map((stop, index) => (
+                <AdvancedMarker key={`${index}-${stop.id}`} position={stop.location} title={stop.name}>
+                    <div className="stop-pin">{index + 1}</div>
+                </AdvancedMarker>
+            ))}
+        </>
     );
 }

@@ -129,6 +129,38 @@ h1 {
     font-size: 0.85rem;
 }
 
+.panel section {
+    margin-bottom: 1.5rem;
+}
+
+.stops {
+    margin: 0 0 0.75rem;
+    padding-left: 1.5rem;
+}
+
+.stops li {
+    margin-bottom: 0.4rem;
+}
+
+.stops button {
+    margin-left: 0.6rem;
+    font-size: 0.85rem;
+}
+
+.stop-pin {
+    width: 26px;
+    height: 26px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: var(--error);
+    box-shadow: 0 0 4px rgb(0 0 0 / 40%);
+    color: white;
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 22px;
+    text-align: center;
+}
+
 .origin-dot {
     width: 18px;
     height: 18px;

@@ -34,6 +34,12 @@ export function PlaceSearch({ label, near, onPick }: Props) {
         setBusy(false);
     }
 
+    function pick(place: Place) {
+        setText("");
+        setResult(null);
+        onPick(place);
+    }
+
     return (
         <div>
             <form className="search" onSubmit={search}>
@@ -52,7 +58,7 @@ export function PlaceSearch({ label, near, onPick }: Props) {
                     <ul className="places">
                         {result.places.map((place) => (
                             <li key={place.id}>
-                                <button type="button" onClick={() => onPick(place)}>
+                                <button type="button" onClick={() => pick(place)}>
                                     <strong>{place.name}</strong>
                                     <span>{place.address}</span>
                                 </button>
