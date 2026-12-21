@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { createPool } from "../src/db/pool";
+import { createPool, withTransaction } from "../src/db/pool";
+import { findSession } from "../src/db/sessions";
+import { createTrip } from "../src/db/trips";
 import { createFakeMapsProvider } from "../src/maps/fake";
 import { testDatabaseUrl } from "./helpers/db";
 
@@ -197,5 +199,80 @@ describe("Idempotency-Key", () => {
 
         expect(retry.status).toBe(404);
         expect(await tripCount(cookie)).toBe(0);
+    });
+});
+
+describe("POST /api/trips/:id/confirm", () => {
+    // Proposals come from the AI planner (step 8), so these tests put them straight into the database.
+    async function propose(cookie: string, replacesTripId: string | null = null) {
+        const session = await findSession(pool, cookie.slice("sid=".length));
+        const stops = trip.stops.map((stop) => ({ category: null, dwellMin: 0, ...stop }));
+        return withTransaction(pool, (client) => createTrip(client, session!.userId, { ...trip, stops }, "proposed", replacesTripId));
+    }
+
+    function confirm(cookie: string, tripId: string, key: string = randomUUID()) {
+        return request(app).post(`/api/trips/${tripId}/confirm`).set("Cookie", cookie).set("Idempotency-Key", key);
+    }
+
+    async function statusOf(tripId: string) {
+        return (await pool.query("SELECT status FROM trips WHERE id = $1", [tripId])).rows[0].status;
+    }
+
+    it("confirms a proposal, which then shows up in history", async () => {
+        const cookie = await newCookie();
+        const id = await propose(cookie);
+        expect((await request(app).get("/api/trips").set("Cookie", cookie)).body.trips).toEqual([]);
+
+        const res = await confirm(cookie, id);
+
+        expect(res.status).toBe(200);
+        expect(res.body.trip.status).toBe("confirmed");
+        expect((await request(app).get("/api/trips").set("Cookie", cookie)).body.trips).toHaveLength(1);
+    });
+
+    it("gives a retry with the same key the same answer", async () => {
+        const id = await propose(alice);
+        const key = randomUUID();
+        const first = await confirm(alice, id, key);
+        const retry = await confirm(alice, id, key);
+        expect(retry.status).toBe(200);
+        expect(retry.body).toEqual(first.body);
+    });
+
+    it("marks the trip it changes as replaced", async () => {
+        const original = (await save(alice)).body.trip.id;
+        const res = await confirm(alice, await propose(alice, original));
+        expect(res.body.trip.replacesTripId).toBe(original);
+        expect(await statusOf(original)).toBe("replaced");
+    });
+
+    it("lets only one of two competing changes win, and leaves the other a proposal", async () => {
+        const original = (await save(alice)).body.trip.id;
+        const proposals = [await propose(alice, original), await propose(alice, original)];
+
+        const responses = await Promise.all(proposals.map((id) => confirm(alice, id)));
+
+        expect(responses.map((res) => res.status).sort()).toEqual([200, 409]);
+        const loser = responses.findIndex((res) => res.status === 409);
+        expect(responses[loser].body.error.code).toBe("TRIP_CHANGED");
+        expect(await statusOf(proposals[loser])).toBe("proposed");
+    });
+
+    it("rejects a trip that is already confirmed, and an expired proposal, with 409", async () => {
+        const saved = (await save(alice)).body.trip.id;
+        const expired = await propose(alice);
+        await pool.query("UPDATE trips SET expires_at = now() - interval '1 minute' WHERE id = $1", [expired]);
+
+        for (const id of [saved, expired]) {
+            const res = await confirm(alice, id);
+            expect(res.status).toBe(409);
+            expect(res.body.error.code).toBe("TRIP_NOT_PROPOSED");
+        }
+    });
+
+    it("can't confirm another user's proposal", async () => {
+        const id = await propose(alice);
+        expect((await confirm(bob, id)).status).toBe(404);
+        expect(await statusOf(id)).toBe("proposed");
     });
 });

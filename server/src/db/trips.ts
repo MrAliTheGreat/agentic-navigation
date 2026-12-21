@@ -51,15 +51,22 @@ export async function listTrips(pool: Pool, userId: string) {
     return result.rows;
 }
 
-export async function createTrip(client: PoolClient, userId: string, trip: NewTrip, status: TripStatus) {
+// replacesTripId is set on a mid-trip change: the trip this one takes over from once the user confirms it.
+export async function createTrip(
+    client: PoolClient,
+    userId: string,
+    trip: NewTrip,
+    status: TripStatus,
+    replacesTripId: string | null = null,
+) {
     // An unconfirmed proposal is kept for a day; a trip in history for 30 days.
     const keepFor = status === "proposed" ? "24 hours" : "30 days";
 
     const inserted = await client.query(
-        `INSERT INTO trips (user_id, status, origin_label, deadline, distance_m, duration_s, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now() + $7::interval)
+        `INSERT INTO trips (user_id, status, replaces_trip_id, origin_label, deadline, distance_m, duration_s, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + $8::interval)
          RETURNING id`,
-        [userId, status, trip.originLabel, trip.deadline, trip.distanceM, trip.durationS, keepFor],
+        [userId, status, replacesTripId, trip.originLabel, trip.deadline, trip.distanceM, trip.durationS, keepFor],
     );
     const tripId = inserted.rows[0].id as string;
 
@@ -73,7 +80,28 @@ export async function createTrip(client: PoolClient, userId: string, trip: NewTr
     return tripId;
 }
 
-// Returns false when the user has no such trip. Its stops go with it (ON DELETE CASCADE).
+export async function confirmTrip(client: PoolClient, userId: string, tripId: string) {
+    const confirmed = await client.query(
+        `UPDATE trips SET status = 'confirmed', expires_at = now() + interval '30 days'
+         WHERE user_id = $1 AND id = $2 AND status = 'proposed' AND expires_at > now()
+         RETURNING replaces_trip_id AS "replacesTripId"`,
+        [userId, tripId],
+    );
+    if (confirmed.rowCount === 0) {
+        return (await getTrip(client, userId, tripId)) ? "not_proposed" : "not_found";
+    }
+
+    const { replacesTripId } = confirmed.rows[0];
+    if (replacesTripId) {
+        const replaced = await client.query(
+            "UPDATE trips SET status = 'replaced' WHERE user_id = $1 AND id = $2 AND status = 'confirmed'",
+            [userId, replacesTripId],
+        );
+        if (replaced.rowCount === 0) return "original_changed";
+    }
+    return "confirmed";
+}
+
 export async function deleteTrip(pool: Pool, userId: string, tripId: string) {
     const result = await pool.query("DELETE FROM trips WHERE user_id = $1 AND id = $2", [userId, tripId]);
     return result.rowCount === 1;

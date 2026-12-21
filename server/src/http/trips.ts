@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { type Request, type Response, Router } from "express";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { changeTripOnce, createTrip, deleteAllTrips, deleteTrip, getTrip, listTrips } from "../db/trips";
+import { changeTripOnce, confirmTrip, createTrip, deleteAllTrips, deleteTrip, getTrip, listTrips } from "../db/trips";
 import { HttpError } from "./errors";
 import { parseRequest } from "./validate";
 
@@ -60,6 +60,21 @@ export function tripsRouter(pool: Pool) {
     router.post("/trips", async (req, res) => {
         const body = parseRequest(TripBody, req.body);
         await sendOnce(req, res, 201, body, (client) => createTrip(client, req.userId, body, "confirmed"));
+    });
+
+    router.post("/trips/:id/confirm", async (req, res) => {
+        const tripId = parseTripId(req.params.id);
+        await sendOnce(req, res, 200, null, async (client) => {
+            const outcome = await confirmTrip(client, req.userId, tripId);
+            if (outcome === "not_found") throw tripNotFound();
+            if (outcome === "not_proposed") {
+                throw new HttpError(409, "TRIP_NOT_PROPOSED", "This plan can't be confirmed anymore. Ask for a new one.");
+            }
+            if (outcome === "original_changed") {
+                throw new HttpError(409, "TRIP_CHANGED", "The trip this plan updates has changed since. Ask for a new plan.");
+            }
+            return tripId;
+        });
     });
 
     router.get("/trips", async (req, res) => {
