@@ -1,11 +1,11 @@
 import { AdvancedMarker, APILoadingStatus, APIProvider, Map, Polyline, useApiLoadingStatus, useMap } from "@vis.gl/react-google-maps";
 import { useEffect } from "react";
-import type { LatLng, Place } from "../../server/src/maps/provider";
+import type { LatLng } from "../../server/src/maps/provider";
 
 const BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY;
 const DOWNTOWN_ST_JOHNS = { lat: 47.5615, lng: -52.7126 };
 
-type Props = { origin: LatLng | null; stops: Place[]; path: LatLng[] | null };
+type Props = { origin: LatLng | null; stops: { name: string; location: LatLng }[]; path: LatLng[] | null };
 
 export function MapView(props: Props) {
     if (!BROWSER_KEY) {
@@ -71,7 +71,7 @@ function TripMarkers({ origin, stops, path }: Props) {
                 </AdvancedMarker>
             )}
             {stops.map((stop, index) => (
-                <AdvancedMarker key={`${index}-${stop.id}`} position={stop.location} title={stop.name}>
+                <AdvancedMarker key={index} position={stop.location} title={stop.name}>
                     <div className="stop-pin">{index + 1}</div>
                 </AdvancedMarker>
             ))}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, useAction } from "./api";
-import { distanceText, durationText } from "./RouteSection";
+import { distanceText, durationText } from "./format";
 
 type SavedTrip = {
     id: string;

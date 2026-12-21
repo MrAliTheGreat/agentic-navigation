@@ -1,22 +1,29 @@
 import { type KeyboardEvent, type SubmitEvent, useState } from "react";
 import { api, useAction } from "./api";
 import { PlaceList } from "./PlaceSearch";
+import { type Proposal, ProposalCard } from "./ProposalCard";
 import type { Origin } from "./StartingPoint";
 
 // A real place the server found. The AI knows it by its ref.
 type Option = { ref: string; name: string; address: string | null };
 
-type PlanReply = { conversationId: string; simulated: boolean } & (
+export type PlanReply = { conversationId: string; simulated: boolean } & (
     | { kind: "clarify"; question: string; options: Option[] }
-    | { kind: "proposal"; trip: { stops: { name: string }[] } }
+    | Proposal
     | { kind: "fallback" }
 );
 
-type Props = { origin: Origin | null; onFallback: (text: string) => void };
+type Props = {
+    origin: Origin | null;
+    // The AI's latest answer. App keeps it, because the map shows a proposal too.
+    reply: PlanReply | null;
+    onReply: (reply: PlanReply | null) => void;
+    onFallback: (text: string) => void;
+    onSaved: () => void;
+};
 
-export function PlannerSection({ origin, onFallback }: Props) {
+export function PlannerSection({ origin, reply, onReply, onFallback, onSaved }: Props) {
     const [text, setText] = useState("");
-    const [reply, setReply] = useState<PlanReply | null>(null);
     const { busy, error, run } = useAction();
 
     // searchText is what goes into the manual search if the AI fails.
@@ -28,7 +35,7 @@ export function PlannerSection({ origin, onFallback }: Props) {
                 utcOffsetMin: -new Date().getTimezoneOffset(),
                 conversationId: reply?.conversationId,
             });
-            setReply(answer);
+            onReply(answer);
             if (answer.kind === "fallback") onFallback(searchText);
             else setText("");
         });
@@ -49,6 +56,15 @@ export function PlannerSection({ origin, onFallback }: Props) {
         ask(`${name}, ${address ?? "no address"} (${ref})`, name);
     }
 
+    function confirm(proposal: Proposal & PlanReply) {
+        run(async () => {
+            const { id } = proposal.trip;
+            const { trip } = await api<{ trip: Proposal["trip"] }>("POST", `/trips/${id}/confirm`, undefined, { "Idempotency-Key": `confirm-${id}` });
+            onReply({ ...proposal, trip });
+            onSaved();
+        });
+    }
+
     let label = "Where to, and what do you need on the way?";
     if (reply?.kind === "clarify") label = reply.options.length > 0 ? "Or type your answer" : "Your answer";
 
@@ -63,7 +79,9 @@ export function PlannerSection({ origin, onFallback }: Props) {
                     {!origin && <p className="note">Set your starting point above, then send your request again.</p>}
                 </>
             )}
-            {reply?.kind === "proposal" && <p>{reply.trip.stops.map((stop) => stop.name).join(" → ")}</p>}
+            {reply?.kind === "proposal" && (
+                <ProposalCard proposal={reply} busy={busy} onConfirm={() => confirm(reply)} onAsk={(message) => ask(message, message)} />
+            )}
             {reply?.kind === "fallback" && (
                 <p className="error">The AI planner isn't available right now. Your text is in the search below, so you can still plan it yourself.</p>
             )}
@@ -82,7 +100,7 @@ export function PlannerSection({ origin, onFallback }: Props) {
                 </label>
                 <button disabled={busy || !text.trim()}>{busy ? "Planning…" : "Send"}</button>
                 {reply && !busy && (
-                    <button type="button" className="link" onClick={() => setReply(null)}>
+                    <button type="button" className="link" onClick={() => onReply(null)}>
                         Start over
                     </button>
                 )}

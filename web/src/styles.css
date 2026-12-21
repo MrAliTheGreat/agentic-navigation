@@ -127,6 +127,21 @@ h1 {
     margin-left: 0.75rem;
 }
 
+.card {
+    margin-bottom: 1rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.card .places {
+    margin-top: 0.25rem;
+}
+
+.good {
+    color: #1b6e3c;
+}
+
 .ai-question {
     padding: 0.6rem 0.75rem;
     border-radius: 6px;

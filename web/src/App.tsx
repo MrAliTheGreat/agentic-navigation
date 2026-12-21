@@ -3,7 +3,7 @@ import type { Place } from "../../server/src/maps/provider";
 import { HistorySection } from "./HistorySection";
 import { MapView } from "./MapView";
 import { PlaceSearch } from "./PlaceSearch";
-import { PlannerSection } from "./PlannerSection";
+import { type PlanReply, PlannerSection } from "./PlannerSection";
 import { type PlannedRoute, RouteSection } from "./RouteSection";
 import { type Origin, StartingPoint } from "./StartingPoint";
 
@@ -15,6 +15,7 @@ export function App() {
     const [stops, setStops] = useState<Place[]>([]);
     const [latestRoute, setLatestRoute] = useState<PlannedRoute | null>(null);
     const [savedCount, setSavedCount] = useState(0);
+    const [reply, setReply] = useState<PlanReply | null>(null);
     // What the user asked the AI when it failed. It goes into the manual search, so they don't have to type it again.
     const [failedRequest, setFailedRequest] = useState("");
 
@@ -22,14 +23,18 @@ export function App() {
 
     function addStop(place: Place) {
         setStops([...stops.slice(0, -1), place, ...stops.slice(-1)]);
+        setReply(null);
     }
+
+    const proposal = reply?.kind === "proposal" ? reply : null;
+    const onSaved = () => setSavedCount(savedCount + 1);
 
     return (
         <div className="layout">
             <aside className="panel">
                 <h1>Agentic Navigation</h1>
                 <StartingPoint origin={origin} onChange={setOrigin} />
-                <PlannerSection origin={origin} onFallback={setFailedRequest} />
+                <PlannerSection origin={origin} reply={reply} onReply={setReply} onFallback={setFailedRequest} onSaved={onSaved} />
                 <section>
                     <h2>Plan it yourself</h2>
                     <ol className="stops">
@@ -61,16 +66,10 @@ export function App() {
                         />
                     )}
                 </section>
-                <RouteSection
-                    origin={origin}
-                    stops={stops}
-                    planned={planned}
-                    onPlan={setLatestRoute}
-                    onSaved={() => setSavedCount(savedCount + 1)}
-                />
+                <RouteSection origin={origin} stops={stops} planned={planned} onPlan={setLatestRoute} onSaved={onSaved} />
                 <HistorySection savedCount={savedCount} />
             </aside>
-            <MapView origin={origin?.location ?? null} stops={stops} path={planned?.route.path ?? null} />
+            <MapView origin={origin?.location ?? null} stops={proposal?.trip.stops ?? stops} path={proposal?.path ?? planned?.route.path ?? null} />
         </div>
     );
 }

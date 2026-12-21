@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Place, Route } from "../../server/src/maps/provider";
 import { api, useAction } from "./api";
+import { distanceText, durationText, timeText } from "./format";
 import type { Origin } from "./StartingPoint";
 
 export type PlannedRoute = { origin: Origin; stops: Place[]; route: Route; simulated: boolean; arrival: Date; saveKey: string };
@@ -12,15 +13,6 @@ type Props = {
     onPlan: (planned: PlannedRoute) => void;
     onSaved: () => void;
 };
-
-export function distanceText(meters: number) {
-    return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
-}
-
-export function durationText(seconds: number) {
-    const minutes = Math.max(1, Math.round(seconds / 60));
-    return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
 
 export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props) {
     const [savedKey, setSavedKey] = useState<string | null>(null);
@@ -64,7 +56,7 @@ export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props)
                         <strong>{durationText(planned.route.durationS)}</strong> · {distanceText(planned.route.distanceM)}
                     </p>
                     <p>
-                        Arrive around {planned.arrival.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} if you leave now.
+                        Arrive around {timeText(planned.arrival)} if you leave now.
                     </p>
                     <p className="note">Driving time only, without live traffic or time spent at stops.</p>
                     {planned.simulated && <p className="note">Simulated route: straight lines, not real roads.</p>}
