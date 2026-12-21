@@ -1,13 +1,17 @@
+import { useState } from "react";
 import { MapView } from "./MapView";
+import { type Origin, StartingPoint } from "./StartingPoint";
 
 export function App() {
+    const [origin, setOrigin] = useState<Origin | null>(null);
+
     return (
         <div className="layout">
             <aside className="panel">
                 <h1>Agentic Navigation</h1>
-                <p>Your location comes next.</p>
+                <StartingPoint origin={origin} onChange={setOrigin} />
             </aside>
-            <MapView />
+            <MapView origin={origin?.location ?? null} />
         </div>
     );
 }
