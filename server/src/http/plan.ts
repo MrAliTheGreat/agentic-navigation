@@ -6,7 +6,7 @@ import type { ModelAdapter } from "../ai/model";
 import { planTrip } from "../ai/planner";
 import { withTransaction } from "../db/pool";
 import { createTrip, getTrip } from "../db/trips";
-import { parseRequest } from "../errors";
+import { HttpError, parseRequest } from "../errors";
 import type { MapsProvider } from "../maps/provider";
 import { LatLngBody } from "./maps";
 import { limitPerMinute } from "./rate-limit";
@@ -16,18 +16,31 @@ const PlanBody = z.object({
     origin: z.object({ label: z.string().trim().min(1).max(200), location: LatLngBody }).nullable(),
     utcOffsetMin: z.number().int().min(-720).max(840),
     conversationId: z.uuid().optional(),
+    tripId: z.uuid().optional(),
 });
+
+async function findCurrentTrip(pool: Pool, userId: string, tripId: string) {
+    const { status, deadline, stops } = await getTrip(pool, userId, tripId);
+    if (status !== "confirmed") {
+        throw new HttpError(409, "TRIP_CHANGED", "This trip has changed since. Reload the page to see the current one.");
+    }
+    const unknown = { types: [], description: null, accessibleParking: null };
+    return { deadline, stops: stops.map(({ placeId, ...stop }: any) => ({ id: placeId, ...stop, ...unknown })) };
+}
 
 export function planRouter(pool: Pool, maps: MapsProvider, model: ModelAdapter) {
     const router = Router();
     const conversations = createConversationStore();
 
     router.post("/plan", limitPerMinute(10, (req) => req.userId), async (req, res) => {
-        const { message, origin, utcOffsetMin, conversationId } = parseRequest(PlanBody, req.body);
+        const { message, origin, utcOffsetMin, conversationId, tripId } = parseRequest(PlanBody, req.body);
         const existing = conversationId ? conversations.find(conversationId, req.userId) : null;
         const conversation = existing ?? conversations.start(req.userId);
 
-        const reply = await planTrip({ message, origin: origin?.location ?? null, utcOffsetMin, conversation }, model, maps);
+        const currentTrip = tripId ? await findCurrentTrip(pool, req.userId, tripId) : undefined;
+
+        const planRequest = { message, origin: origin?.location ?? null, utcOffsetMin, conversation, currentTrip };
+        const reply = await planTrip(planRequest, model, maps);
 
         const shared = { kind: reply.kind, conversationId: conversation.id, simulated: maps.simulated };
         if (reply.kind === "clarify") {
@@ -43,7 +56,7 @@ export function planRouter(pool: Pool, maps: MapsProvider, model: ModelAdapter) 
                 stops: stops.map(({ id, name, address, location, minutes }) => ({ placeId: id, name, address, location, minutes })),
             };
             const trip = await withTransaction(pool, async (client) =>
-                getTrip(client, req.userId, await createTrip(client, req.userId, newTrip, "proposed")),
+                getTrip(client, req.userId, await createTrip(client, req.userId, newTrip, "proposed", tripId)),
             );
             res.json({ ...shared, trip, path: route.path, schedule: reply.schedule, unverified: reply.unverified });
         } else {

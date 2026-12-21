@@ -4,13 +4,16 @@ import type { ModelMessage } from "./model";
 
 const KEEP_MS = 30 * 60 * 1000;
 
-export type FoundRoute = { origin: LatLng; stops: Place[]; route: Route };
+// minutes is set for the stops of a trip the user is already on.
+export type KnownPlace = Place & { minutes?: number };
+
+export type FoundRoute = { origin: LatLng; stops: KnownPlace[]; route: Route };
 
 export type Conversation = {
     id: string;
     userId: string;
     messages: ModelMessage[];
-    places: Place[];
+    places: KnownPlace[];
     routes: FoundRoute[];
     lastUsedAt: number;
 };
@@ -19,7 +22,7 @@ export function newConversation(userId: string): Conversation {
     return { id: randomUUID(), userId, messages: [], places: [], routes: [], lastUsedAt: Date.now() };
 }
 
-export function addPlace({ places }: Conversation, place: Place) {
+export function addPlace({ places }: Conversation, place: KnownPlace) {
     let index = places.findIndex((known) => known.id === place.id);
     if (index === -1) index = places.push(place) - 1;
     return `place:p${index + 1}`;

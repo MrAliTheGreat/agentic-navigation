@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createGeminiModel } from "../src/ai/gemini";
+import { createGeminiModel, DEFAULT_GEMINI_MODEL } from "../src/ai/gemini";
 import type { ModelMessage, ModelRequest } from "../src/ai/model";
 import { toolDefinitions } from "../src/ai/tools";
 
@@ -45,7 +45,7 @@ describe("gemini adapter", () => {
 
         const answer = await model.generate(request());
 
-        expect(String(fetch.mock.calls[0][0])).toContain("projects/test-project/locations/global/publishers/google/models/gemini-3.1-flash-lite");
+        expect(String(fetch.mock.calls[0][0])).toContain(`projects/test-project/locations/global/publishers/google/models/${DEFAULT_GEMINI_MODEL}`);
         const body = sent(0);
         expect(body.toolConfig.functionCallingConfig.mode).toBe("ANY");
         expect(body.generationConfig.temperature).toBeUndefined();

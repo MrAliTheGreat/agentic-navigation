@@ -157,7 +157,7 @@ const TOOLS: Record<string, Tool<any>> = {
             const trip = {
                 origin,
                 route,
-                stops: stops.map((stop) => ({ ...stop, minutes: typicalMinutes(stop) })),
+                stops: stops.map((stop) => ({ ...stop, minutes: stop.minutes ?? typicalMinutes(stop) })),
                 arriveBy: request.arrive_by,
                 arriveWithinMinutes: request.arrive_within_minutes,
             };

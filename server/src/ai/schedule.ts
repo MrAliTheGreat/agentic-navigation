@@ -40,6 +40,11 @@ function addMinutes(time: Date, minutes: number) {
     return new Date(time.getTime() + minutes * MINUTE_MS);
 }
 
+// The user's local clock at that moment, such as "16:30".
+export function clockTime(time: Date, utcOffsetMin: number) {
+    return addMinutes(time, utcOffsetMin).toISOString().slice(11, 16);
+}
+
 export function findDeadline({ arriveBy, arriveWithinMinutes }: DraftTrip, now: Date, utcOffsetMin: number) {
     if (arriveWithinMinutes) return addMinutes(now, arriveWithinMinutes);
     if (!arriveBy) return null;

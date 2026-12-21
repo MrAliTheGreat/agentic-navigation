@@ -59,6 +59,40 @@ describe("planTrip", () => {
         expect(resultsBefore(3)[0]).toHaveProperty("route_ref", "route:r1");
     });
 
+    it("changes a trip the user is on, giving the model its stops and deadline as data", async () => {
+        const stop = (id: string, minutes: number) => ({ id, name: id, address: null, location: downtown, types: [], description: null, accessibleParking: null, minutes });
+        const findPharmacy = { name: "search_nearby_places", args: { query: "pharmacy", near_place_ref: "place:p1" } };
+        const sameOrder = { name: "compute_route", args: { stop_refs: ["place:p1", "place:p3", "place:p2"], keep_order: true } };
+        const { model, requests } = createScriptedModel([[findPharmacy], [sameOrder], [save({ arrive_by: "16:30" })]]);
+        vi.useFakeTimers({ now: new Date("2026-12-21T18:00:00Z") });
+
+        const reply: any = await planTrip(
+            {
+                message: "Add a pharmacy after the gas station, but keep my deadline",
+                origin: downtown,
+                utcOffsetMin: -210,
+                conversation: newConversation("alice"),
+                currentTrip: { stops: [stop("Gas", 5), stop("Mall", 0)], deadline: new Date("2026-12-21T20:00:00Z") },
+            },
+            model,
+            createFakeMapsProvider(),
+        );
+
+        const { text } = requests[0].messages[0] as { text: string };
+        expect(JSON.parse(text.split("My current trip: ")[1])).toEqual({
+            stops_in_order: [
+                { ref: "place:p1", name: "Gas", minutes: 5 },
+                { ref: "place:p2", name: "Mall", minutes: 0 },
+            ],
+            arrive_by: "16:30",
+        });
+        // Place names come from outside, so they stay out of the model's instructions.
+        expect(requests[0].system).not.toContain("Gas");
+        // The model gave no minutes, so the old stops keep theirs and the new one gets typical ones.
+        expect(reply.trip.stops.map((stop: any) => [stop.name, stop.minutes])).toEqual([["Gas", 5], ["Water Street Pharmacy", 10], ["Mall", 0]]);
+        expect(reply.schedule.deadline).toEqual(new Date("2026-12-21T20:00:00Z"));
+    });
+
     it("recovers when a tool fails", async () => {
         const { plan, resultsBefore } = setUp([[findMall], [findMall], [route("place:p1")], [save()]], { searchPlaces: { kind: "bad_response", times: 1 } });
         expect(await plan("Avalon Mall")).toMatchObject({ kind: "proposal" });
@@ -105,15 +139,15 @@ describe("planTrip", () => {
 
 describe("planner prompt", () => {
     it("explains every tool, and says whether the starting point is known", () => {
-        const prompt = systemPrompt({ hasOrigin: true });
+        const prompt = systemPrompt({ hasOrigin: true, changesTrip: true });
         for (const tool of toolDefinitions) expect(prompt).toContain(`\`${tool.name}\``);
         expect(prompt).toContain("starting point is known");
-        expect(systemPrompt({ hasOrigin: false })).toContain("starting point is unknown");
+        expect(systemPrompt({ hasOrigin: false, changesTrip: false })).toContain("starting point is unknown");
     });
 
     it("names only tools and arguments that exist", () => {
         const real = JSON.stringify(toolDefinitions) + "accessible_parking";
-        const mentioned = [...systemPrompt({ hasOrigin: true }).matchAll(/`([a-z_]+)`/g)].map((match) => match[1]);
+        const mentioned = [...systemPrompt({ hasOrigin: true, changesTrip: true }).matchAll(/`([a-z_]+)`/g)].map((match) => match[1]);
         for (const name of mentioned) expect(real).toContain(name);
     });
 });

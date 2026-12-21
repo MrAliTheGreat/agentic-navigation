@@ -67,6 +67,26 @@ describe("POST /api/plan", () => {
         expect(requests[2].messages[0]).toEqual({ role: "user", text: "The mall" });
     });
 
+    it("changes a confirmed trip, which stays as it is until the change is confirmed", async () => {
+        const changed = [{ name: "compute_route", args: { stop_refs: ["place:p1"], keep_order: true } }];
+        const { app, ask, newUser } = await setUp([find, route, save, changed, save]);
+        const alice = await newUser();
+        const confirm = (id: string) => request(app).post(`/api/trips/${id}/confirm`).set("Cookie", alice).set("Idempotency-Key", randomUUID());
+        const statusOf = async (id: string) => (await request(app).get(`/api/trips/${id}`).set("Cookie", alice)).body.trip.status;
+        const original = (await ask(alice)).body.trip.id;
+        await confirm(original);
+
+        const change = await ask(alice, { message: "Add a pharmacy", tripId: original });
+        expect(change.body.trip).toMatchObject({ status: "proposed", replacesTripId: original });
+        expect(await statusOf(original)).toBe("confirmed");
+
+        await confirm(change.body.trip.id);
+        expect(await statusOf(original)).toBe("replaced");
+        // It can't be changed a second time, and nobody else can change it at all.
+        expect((await ask(alice, { tripId: original })).status).toBe(409);
+        expect((await ask(await newUser(), { tripId: change.body.trip.id })).status).toBe(404);
+    });
+
     it("never lets a user into someone else's conversation", async () => {
         const { ask, newUser, requests } = await setUp([find, question, question]);
         const first = await ask(await newUser(), { message: "My secret trip" });
