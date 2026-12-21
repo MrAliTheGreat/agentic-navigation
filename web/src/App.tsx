@@ -7,6 +7,7 @@ import { PlaceSearch } from "./PlaceSearch";
 import { type PlanReply, PlannerSection } from "./PlannerSection";
 import { type PlannedRoute, RouteSection } from "./RouteSection";
 import { type Origin, StartingPoint } from "./StartingPoint";
+import { useDriving } from "./useDriving";
 
 // Google charges more for a route with more than 10 stops before the destination.
 const MAX_STOPS = 11;
@@ -18,6 +19,12 @@ export function App() {
     const [savedCount, setSavedCount] = useState(0);
     const [reply, setReply] = useState<PlanReply | null>(null);
     const [currentTrip, setCurrentTrip] = useState<CurrentTrip | null>(null);
+    const drive = useDriving(currentTrip, {
+        // The user's position becomes the starting point, so changes to the trip are planned from where they are.
+        onMove: (location) => setOrigin({ label: "Current location", location }),
+        onNewRoute: (tripId, { path, durationS }) =>
+            setCurrentTrip((trip) => (trip?.id === tripId ? { ...trip, path, driveS: durationS } : trip)),
+    });
     // What the user asked the AI when it failed. It goes into the manual search, so they don't have to type it again.
     const [failedRequest, setFailedRequest] = useState("");
 
@@ -53,10 +60,11 @@ export function App() {
             <aside className="panel">
                 <h1>Agentic Navigation</h1>
                 <StartingPoint origin={origin} onChange={setOrigin} />
-                {currentTrip && <CurrentTripSection trip={currentTrip} onEnd={endTrip} />}
+                {currentTrip && <CurrentTripSection trip={currentTrip} drive={drive} onEnd={endTrip} />}
                 <PlannerSection
                     origin={origin}
-                    currentTrip={currentTrip}
+                    currentTrip={drive.arrived ? null : currentTrip}
+                    visitedStops={drive.progress.nextStop}
                     reply={reply}
                     onReply={setReply}
                     onFallback={setFailedRequest}
@@ -95,7 +103,7 @@ export function App() {
                 <RouteSection origin={origin} stops={stops} planned={planned} onPlan={setLatestRoute} onSaved={startTrip} />
                 <HistorySection savedCount={savedCount} />
             </aside>
-            <MapView origin={origin?.location ?? null} stops={onMap.stops} path={onMap.path} />
+            <MapView origin={origin?.location ?? null} stops={onMap.stops} path={onMap.path} follow={drive.driving && onMap === currentTrip} />
         </div>
     );
 }

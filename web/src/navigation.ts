@@ -52,3 +52,9 @@ export function updateProgress(progress: Progress, { location, accuracyM }: Posi
 export function isOffRoute(progress: Progress) {
     return progress.offRouteReadings >= OFF_ROUTE_READINGS;
 }
+
+export function arrivalTime(trip: { stops: { minutes?: number }[]; driveS: number }, { nextStop, routeLeft }: Progress, now: Date) {
+    const stopsOnTheWay = trip.stops.slice(nextStop, -1);
+    const minutesAtStops = stopsOnTheWay.reduce((total, stop) => total + (stop.minutes ?? 0), 0);
+    return new Date(now.getTime() + routeLeft * trip.driveS * 1000 + minutesAtStops * 60_000);
+}

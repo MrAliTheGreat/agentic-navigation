@@ -5,7 +5,7 @@ import type { LatLng } from "../../server/src/maps/provider";
 const BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY;
 const DOWNTOWN_ST_JOHNS = { lat: 47.5615, lng: -52.7126 };
 
-type Props = { origin: LatLng | null; stops: { name: string; location: LatLng }[]; path: LatLng[] | null };
+type Props = { origin: LatLng | null; stops: { name: string; location: LatLng }[]; path: LatLng[] | null; follow: boolean };
 
 export function MapView(props: Props) {
     if (!BROWSER_KEY) {
@@ -44,13 +44,14 @@ function MapOrMessage(props: Props) {
     );
 }
 
-function TripMarkers({ origin, stops, path }: Props) {
+function TripMarkers({ origin, stops, path, follow }: Props) {
     const map = useMap();
 
     useEffect(() => {
         const points = [...stops.map((stop) => stop.location), ...(path ?? [])];
         if (origin) points.push(origin);
-        if (!map || points.length === 0) return;
+        // While driving, the map stays on the user.
+        if (!map || points.length === 0 || follow) return;
 
         if (points.length === 1) {
             map.panTo(points[0]);
@@ -60,7 +61,15 @@ function TripMarkers({ origin, stops, path }: Props) {
         const lngs = points.map((point) => point.lng);
         const box = { north: Math.max(...lats), south: Math.min(...lats), east: Math.max(...lngs), west: Math.min(...lngs) };
         map.fitBounds(box, 60);
-    }, [map, origin, stops, path]);
+    }, [map, origin, stops, path, follow]);
+
+    useEffect(() => {
+        if (follow) map?.setZoom(16);
+    }, [map, follow]);
+
+    useEffect(() => {
+        if (follow && origin) map?.panTo(origin);
+    }, [map, follow, origin]);
 
     return (
         <>

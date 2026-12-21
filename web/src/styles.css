@@ -134,6 +134,15 @@ h1 {
     border-radius: 8px;
 }
 
+.visited {
+    color: var(--muted);
+    text-decoration: line-through;
+}
+
+.card button.link {
+    margin-left: 0.75rem;
+}
+
 .card .places {
     margin-top: 0.25rem;
 }

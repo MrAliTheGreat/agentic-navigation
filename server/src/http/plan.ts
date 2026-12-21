@@ -17,15 +17,16 @@ const PlanBody = z.object({
     utcOffsetMin: z.number().int().min(-720).max(840),
     conversationId: z.uuid().optional(),
     tripId: z.uuid().optional(),
+    visitedStops: z.number().int().min(0).max(10).default(0),
 });
 
-async function findCurrentTrip(pool: Pool, userId: string, tripId: string) {
+async function findCurrentTrip(pool: Pool, userId: string, tripId: string, visitedStops: number) {
     const { status, deadline, stops } = await getTrip(pool, userId, tripId);
     if (status !== "confirmed") {
         throw new HttpError(409, "TRIP_CHANGED", "This trip has changed since. Reload the page to see the current one.");
     }
     const unknown = { types: [], description: null, accessibleParking: null };
-    return { deadline, stops: stops.map(({ placeId, ...stop }: any) => ({ id: placeId, ...stop, ...unknown })) };
+    return { deadline, stops: stops.slice(visitedStops).map(({ placeId, ...stop }: any) => ({ id: placeId, ...stop, ...unknown })) };
 }
 
 export function planRouter(pool: Pool, maps: MapsProvider, model: ModelAdapter) {
@@ -33,11 +34,11 @@ export function planRouter(pool: Pool, maps: MapsProvider, model: ModelAdapter) 
     const conversations = createConversationStore();
 
     router.post("/plan", limitPerMinute(10, (req) => req.userId), async (req, res) => {
-        const { message, origin, utcOffsetMin, conversationId, tripId } = parseRequest(PlanBody, req.body);
+        const { message, origin, utcOffsetMin, conversationId, tripId, visitedStops } = parseRequest(PlanBody, req.body);
         const existing = conversationId ? conversations.find(conversationId, req.userId) : null;
         const conversation = existing ?? conversations.start(req.userId);
 
-        const currentTrip = tripId ? await findCurrentTrip(pool, req.userId, tripId) : undefined;
+        const currentTrip = tripId ? await findCurrentTrip(pool, req.userId, tripId, visitedStops) : undefined;
 
         const planRequest = { message, origin: origin?.location ?? null, utcOffsetMin, conversation, currentTrip };
         const reply = await planTrip(planRequest, model, maps);

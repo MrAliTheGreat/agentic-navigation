@@ -87,6 +87,20 @@ describe("POST /api/plan", () => {
         expect((await ask(await newUser(), { tripId: change.body.trip.id })).status).toBe(404);
     });
 
+    it("leaves out the stops the user has already visited", async () => {
+        const both = [{ name: "compute_route", args: { stop_refs: ["place:p2", "place:p1"], keep_order: true } }];
+        const { app, ask, newUser, requests } = await setUp([find, both, save, question]);
+        const alice = await newUser();
+        const { trip } = (await ask(alice)).body;
+        await request(app).post(`/api/trips/${trip.id}/confirm`).set("Cookie", alice).set("Idempotency-Key", randomUUID());
+
+        await ask(alice, { message: "Add coffee", tripId: trip.id, visitedStops: 1 });
+
+        const { text } = requests.at(-1)!.messages[0] as { text: string };
+        expect(text).toContain(trip.stops[1].name);
+        expect(text).not.toContain(trip.stops[0].name);
+    });
+
     it("never lets a user into someone else's conversation", async () => {
         const { ask, newUser, requests } = await setUp([find, question, question]);
         const first = await ask(await newUser(), { message: "My secret trip" });

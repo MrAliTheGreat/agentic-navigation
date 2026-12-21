@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LatLng } from "../../server/src/maps/provider";
-import { type Progress, isOffRoute, locateOnRoute, startOfTrip, updateProgress } from "../src/navigation";
+import { type Progress, arrivalTime, isOffRoute, locateOnRoute, startOfTrip, updateProgress } from "../src/navigation";
 
 // A map in metres around St. John's, so the distances in these tests are easy to read.
 const at = (east: number, north: number): LatLng => ({ lat: 47.5 + north / 111_195, lng: -52.7 + east / 75_123 });
@@ -25,6 +25,20 @@ describe("locateOnRoute", () => {
         const found = locateOnRoute(point, path);
         expect(Math.abs(found.distanceM - distance)).toBeLessThan(2);
         expect(Math.abs(found.leftM - left)).toBeLessThan(2);
+    });
+});
+
+describe("arrivalTime", () => {
+    const now = new Date("2026-12-21T12:00:00Z");
+    const plan = { driveS: 1200, stops: [{ minutes: 5 }, { minutes: 15 }, { minutes: 45 }] };
+    const minutesFromNow = (nextStop: number, routeLeft: number) =>
+        (arrivalTime(plan, { nextStop, routeLeft, offRouteReadings: 0 }, now).getTime() - now.getTime()) / 60_000;
+
+    it("is the driving that's left, plus the time at the stops that are left", () => {
+        expect(minutesFromNow(0, 1)).toBe(40);
+        expect(minutesFromNow(1, 0.5)).toBe(25);
+        // Time at the destination doesn't delay the arrival there.
+        expect(minutesFromNow(2, 0.25)).toBe(5);
     });
 });
 

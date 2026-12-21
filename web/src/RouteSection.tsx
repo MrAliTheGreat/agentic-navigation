@@ -26,7 +26,7 @@ export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props)
         onPlan({ origin, stops, route, simulated, arrival, saveKey: crypto.randomUUID() });
     }
 
-    async function save({ origin, stops, route, arrival, saveKey }: PlannedRoute) {
+    async function save({ origin, stops, route, saveKey }: PlannedRoute) {
         const trip = {
             originLabel: origin.label,
             distanceM: route.distanceM,
@@ -34,7 +34,7 @@ export function RouteSection({ origin, stops, planned, onPlan, onSaved }: Props)
             stops: stops.map(({ id, name, address, location }) => ({ placeId: id, name, address, location })),
         };
         const saved = await api<{ trip: { id: string } }>("POST", "/trips", trip, { "Idempotency-Key": saveKey });
-        onSaved({ id: saved.trip.id, stops, path: route.path, arrival, deadline: null });
+        onSaved({ id: saved.trip.id, stops, path: route.path, driveS: route.durationS, deadline: null });
     }
 
     if (stops.length === 0) return null;

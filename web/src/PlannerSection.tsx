@@ -17,13 +17,14 @@ export type PlanReply = { conversationId: string; simulated: boolean } & (
 type Props = {
     origin: Origin | null;
     currentTrip: CurrentTrip | null;
+    visitedStops: number;
     reply: PlanReply | null;
     onReply: (reply: PlanReply | null) => void;
     onFallback: (text: string) => void;
     onConfirmed: (trip: CurrentTrip) => void;
 };
 
-export function PlannerSection({ origin, currentTrip, reply, onReply, onFallback, onConfirmed }: Props) {
+export function PlannerSection({ origin, currentTrip, visitedStops, reply, onReply, onFallback, onConfirmed }: Props) {
     const [text, setText] = useState("");
     const { busy, error, run } = useAction();
 
@@ -35,7 +36,7 @@ export function PlannerSection({ origin, currentTrip, reply, onReply, onFallback
                 origin,
                 utcOffsetMin: -new Date().getTimezoneOffset(),
                 conversationId: reply?.conversationId,
-                tripId: currentTrip?.id,
+                ...(currentTrip && { tripId: currentTrip.id, visitedStops }),
             });
             onReply(answer);
             if (answer.kind === "fallback") onFallback(searchText);
@@ -62,7 +63,7 @@ export function PlannerSection({ origin, currentTrip, reply, onReply, onFallback
         run(async () => {
             // The key depends only on the trip, so confirming it twice can't do anything twice.
             await api("POST", `/trips/${trip.id}/confirm`, undefined, { "Idempotency-Key": `confirm-${trip.id}` });
-            onConfirmed({ id: trip.id, stops: trip.stops, path, arrival: schedule.arrival, deadline: schedule.deadline });
+            onConfirmed({ id: trip.id, stops: trip.stops, path, driveS: trip.durationS, deadline: schedule.deadline });
         });
     }
 
