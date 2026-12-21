@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createConversationStore, createEvidence } from "../src/ai/conversations";
 import { ModelError, type ModelRequest, createScriptedModel } from "../src/ai/model";
+import { systemPrompt } from "../src/ai/planner";
 import { type ToolContext, runTool, toolDefinitions } from "../src/ai/tools";
 import { checkedMapsProvider } from "../src/maps/checked";
 import { createFakeMapsProvider, type FakeFaults } from "../src/maps/fake";
@@ -236,5 +237,20 @@ describe("tools", () => {
         ] as const) {
             expect(await run(context, name, args)).toMatchObject({ kind: "failed", message: expect.stringContaining("starting point") });
         }
+    });
+});
+
+describe("planner prompt", () => {
+    it("explains every tool, and says whether the starting point is known", () => {
+        const prompt = systemPrompt({ hasOrigin: true });
+        for (const tool of toolDefinitions) expect(prompt).toContain(`\`${tool.name}\``);
+        expect(prompt).toContain("starting point is known");
+        expect(systemPrompt({ hasOrigin: false })).toContain("starting point is unknown");
+    });
+
+    it("names only tools and arguments that exist", () => {
+        const real = JSON.stringify(toolDefinitions) + "accessible_parking";
+        const mentioned = [...systemPrompt({ hasOrigin: true }).matchAll(/`([a-z_]+)`/g)].map((match) => match[1]);
+        for (const name of mentioned) expect(real).toContain(name);
     });
 });
