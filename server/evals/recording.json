@@ -7,18 +7,18 @@
         {
           "toolCalls": [
             {
-              "id": "call_1858491516735767506",
+              "id": "call_4708382848408007822",
               "name": "geocode_place",
               "args": {
                 "query": "mall"
               }
             },
             {
-              "id": "call_1858491516735768799",
+              "id": "call_4708382848408008471",
               "name": "search_nearby_places",
               "args": {
-                "query": "gas station",
-                "type": "gas_station"
+                "type": "gas_station",
+                "query": "gas station"
               }
             }
           ],
@@ -31,15 +31,15 @@
         {
           "toolCalls": [
             {
-              "id": "call_17609833688940118259",
+              "id": "call_5056271823228274912",
               "name": "ask_user",
               "args": {
+                "question": "Which mall would you like to go to?",
                 "option_refs": [
-                  "place:p1",
                   "place:p2",
-                  "place:p3"
-                ],
-                "question": "Which mall would you like to go to?"
+                  "place:p3",
+                  "place:p1"
+                ]
               }
             }
           ],
@@ -52,21 +52,21 @@
         {
           "toolCalls": [
             {
-              "id": "call_17805178428262341024",
+              "id": "call_9382038957803993018",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "gas_station"
               }
             },
             {
-              "id": "call_17805178428262340907",
+              "id": "call_9382038957803993031",
               "name": "compute_route",
               "args": {
+                "keep_order": false,
                 "stop_refs": [
                   "place:p5",
                   "place:p2"
-                ],
-                "keep_order": false
+                ]
               }
             }
           ],
@@ -79,16 +79,16 @@
         {
           "toolCalls": [
             {
-              "id": "call_7483423074442960073",
+              "id": "call_11982370364537009053",
               "name": "save_trip",
               "args": {
-                "route_ref": "route:r1",
                 "stop_minutes": [
                   {
                     "minutes": 5,
                     "place_ref": "place:p5"
                   }
-                ]
+                ],
+                "route_ref": "route:r1"
               }
             }
           ],
@@ -100,33 +100,33 @@
         }
       ],
       "passed": true,
-      "actual": "Asked \"Which mall would you like to go to?\" (Torbay Road Mall, Avalon Mall, Village Shopping Centre). Then: Proposed Kenmount Gas Bar → Avalon Mall"
+      "actual": "Asked \"Which mall would you like to go to?\" (Avalon Mall, Village Shopping Centre, Torbay Road Mall). Then: Proposed Kenmount Gas Bar → Avalon Mall"
     },
     "Several stops": {
       "answers": [
         {
           "toolCalls": [
             {
-              "id": "call_8879947546342516715",
+              "id": "call_18303796077899182563",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
               }
             },
             {
-              "id": "call_8879947546342517702",
+              "id": "call_18303796077899184826",
               "name": "search_nearby_places",
               "args": {
-                "query": "gas station",
-                "type": "gas_station"
+                "type": "gas_station",
+                "query": "gas station"
               }
             },
             {
-              "id": "call_8879947546342518689",
+              "id": "call_18303796077899182993",
               "name": "search_nearby_places",
               "args": {
-                "query": "pharmacy",
-                "type": "pharmacy"
+                "type": "pharmacy",
+                "query": "pharmacy"
               }
             }
           ],
@@ -139,26 +139,26 @@
         {
           "toolCalls": [
             {
-              "id": "call_17367868500683242355",
+              "id": "call_8442538174979366957",
               "name": "compute_route",
               "args": {
-                "keep_order": false,
                 "stop_refs": [
                   "place:p5",
                   "place:p8",
                   "place:p1"
-                ]
+                ],
+                "keep_order": false
               }
             },
             {
-              "id": "call_17367868500683241104",
+              "id": "call_8442538174979368736",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "gas_station"
               }
             },
             {
-              "id": "call_17367868500683239853",
+              "id": "call_8442538174979370515",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "pharmacy"
@@ -174,7 +174,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_6293000300462634474",
+              "id": "call_5452473332416082320",
               "name": "save_trip",
               "args": {
                 "route_ref": "route:r1",
@@ -184,8 +184,8 @@
                     "place_ref": "place:p5"
                   },
                   {
-                    "place_ref": "place:p8",
-                    "minutes": 10
+                    "minutes": 10,
+                    "place_ref": "place:p8"
                   }
                 ]
               }
@@ -206,26 +206,26 @@
         {
           "toolCalls": [
             {
-              "id": "call_12633712427741636754",
+              "id": "call_13308109179532154649",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
               }
             },
             {
-              "id": "call_12633712427741635337",
+              "id": "call_13308109179532152994",
               "name": "search_nearby_places",
               "args": {
-                "type": "gas_station",
-                "query": "gas station"
+                "query": "gas station",
+                "type": "gas_station"
               }
             },
             {
-              "id": "call_12633712427741638016",
+              "id": "call_13308109179532155435",
               "name": "search_nearby_places",
               "args": {
-                "query": "coffee shop",
-                "type": "coffee_shop"
+                "type": "coffee_shop",
+                "query": "coffee shop"
               }
             }
           ],
@@ -238,14 +238,14 @@
         {
           "toolCalls": [
             {
-              "id": "call_16459825887398593590",
+              "id": "call_11327539274247450538",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "gas_station"
               }
             },
             {
-              "id": "call_16459825887398594887",
+              "id": "call_11327539274247446897",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "coffee_shop"
@@ -261,15 +261,15 @@
         {
           "toolCalls": [
             {
-              "id": "call_15354861749542918058",
+              "id": "call_2139152637989448078",
               "name": "compute_route",
               "args": {
+                "keep_order": true,
                 "stop_refs": [
                   "place:p5",
                   "place:p9",
                   "place:p1"
-                ],
-                "keep_order": true
+                ]
               }
             }
           ],
@@ -282,14 +282,14 @@
         {
           "toolCalls": [
             {
-              "id": "call_12398099085156945766",
+              "id": "call_4808286235211250462",
               "name": "save_trip",
               "args": {
                 "route_ref": "route:r1",
                 "stop_minutes": [
                   {
-                    "place_ref": "place:p5",
-                    "minutes": 5
+                    "minutes": 5,
+                    "place_ref": "place:p5"
                   },
                   {
                     "minutes": 10,
@@ -314,23 +314,23 @@
         {
           "toolCalls": [
             {
-              "id": "call_5402941662587195070",
+              "id": "call_604914764573294974",
               "name": "search_nearby_places",
               "args": {
-                "query": "gas station",
-                "type": "gas_station"
+                "type": "gas_station",
+                "query": "gas station"
               }
             },
             {
-              "id": "call_5402941662587191325",
+              "id": "call_604914764573298121",
               "name": "search_nearby_places",
               "args": {
-                "query": "pharmacy",
-                "type": "pharmacy"
+                "type": "pharmacy",
+                "query": "pharmacy"
               }
             },
             {
-              "id": "call_5402941662587191676",
+              "id": "call_604914764573297172",
               "name": "search_nearby_places",
               "args": {
                 "type": "coffee_shop",
@@ -338,7 +338,7 @@
               }
             },
             {
-              "id": "call_5402941662587192027",
+              "id": "call_604914764573296223",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
@@ -354,33 +354,33 @@
         {
           "toolCalls": [
             {
-              "id": "call_6076877279804461227",
+              "id": "call_2870223360309644393",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "gas_station"
               }
             },
             {
-              "id": "call_6076877279804464946",
+              "id": "call_2870223360309642906",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "pharmacy"
               }
             },
             {
-              "id": "call_6076877279804464569",
+              "id": "call_2870223360309641419",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "coffee_shop"
               }
             },
             {
-              "id": "call_6076877279804464192",
+              "id": "call_2870223360309644028",
               "name": "compute_route",
               "args": {
                 "stop_refs": [
-                  "place:p2",
-                  "place:p6",
+                  "place:p1",
+                  "place:p4",
                   "place:p9",
                   "place:p10"
                 ],
@@ -397,44 +397,44 @@
         {
           "toolCalls": [
             {
-              "id": "call_18422539993884619984",
+              "id": "call_4656108879409011625",
               "name": "save_trip",
               "args": {
                 "arrive_within_minutes": 20,
-                "route_ref": "route:r1",
                 "stop_minutes": [
                   {
-                    "place_ref": "place:p2",
+                    "place_ref": "place:p1",
                     "minutes": 5
                   },
                   {
                     "minutes": 10,
-                    "place_ref": "place:p6"
+                    "place_ref": "place:p4"
                   },
                   {
                     "minutes": 10,
                     "place_ref": "place:p9"
                   }
-                ]
+                ],
+                "route_ref": "route:r1"
               }
             }
           ],
           "usage": {
-            "tokensIn": 1968,
+            "tokensIn": 1966,
             "tokensOut": 82,
-            "costUsd": 0.0007953999999999999
+            "costUsd": 0.0007947999999999999
           }
         }
       ],
       "passed": true,
-      "actual": "Proposed Kenmount Café → Kenmount Gas Bar → Topsail Pharmacy → Avalon Mall, 20 min late"
+      "actual": "Proposed Water Street Pharmacy → Harbourside Fuel → Kenmount Café → Avalon Mall, 12 min late"
     },
     "Deadline that fits": {
       "answers": [
         {
           "toolCalls": [
             {
-              "id": "call_2687054603770833419",
+              "id": "call_16384562125344601601",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
@@ -450,13 +450,13 @@
         {
           "toolCalls": [
             {
-              "id": "call_10454626637141981941",
+              "id": "call_189829685696055656",
               "name": "compute_route",
               "args": {
+                "keep_order": true,
                 "stop_refs": [
                   "place:p1"
-                ],
-                "keep_order": true
+                ]
               }
             }
           ],
@@ -469,7 +469,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_5198566175460777762",
+              "id": "call_14993641114146514573",
               "name": "save_trip",
               "args": {
                 "arrive_by": "16:30",
@@ -492,18 +492,18 @@
         {
           "toolCalls": [
             {
-              "id": "call_14246520313591223968",
+              "id": "call_2842587323191448570",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
               }
             },
             {
-              "id": "call_14246520313591222987",
+              "id": "call_2842587323191449393",
               "name": "search_nearby_places",
               "args": {
-                "type": "gas_station",
-                "query": "gas station"
+                "query": "gas station",
+                "type": "gas_station"
               }
             }
           ],
@@ -516,34 +516,34 @@
         {
           "toolCalls": [
             {
-              "id": "call_15919896334794928396",
+              "id": "call_17144722852266840681",
               "name": "geocode_place",
               "args": {
-                "query": "Avalon Mall"
+                "query": "Avalon Mall St. John's"
               }
             }
           ],
           "usage": {
             "tokensIn": 1313,
-            "tokensOut": 18,
-            "costUsd": 0.0004389
+            "tokensOut": 23,
+            "costUsd": 0.00045139999999999997
           }
         },
         {
           "toolCalls": [
             {
-              "id": "call_8667230415921722574",
+              "id": "call_3086308703089418546",
               "name": "compute_route",
               "args": {
-                "keep_order": false,
                 "stop_refs": [
                   "place:p2",
                   "place:p4"
-                ]
+                ],
+                "keep_order": false
               }
             },
             {
-              "id": "call_8667230415921723831",
+              "id": "call_3086308703089419771",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "gas_station"
@@ -551,31 +551,31 @@
             }
           ],
           "usage": {
-            "tokensIn": 1466,
+            "tokensIn": 1471,
             "tokensOut": 54,
-            "costUsd": 0.0005748
+            "costUsd": 0.0005763
           }
         },
         {
           "toolCalls": [
             {
-              "id": "call_17307482943098885636",
+              "id": "call_16339858508252352848",
               "name": "save_trip",
               "args": {
+                "route_ref": "route:r1",
                 "stop_minutes": [
                   {
                     "minutes": 5,
                     "place_ref": "place:p2"
                   }
-                ],
-                "route_ref": "route:r1"
+                ]
               }
             }
           ],
           "usage": {
-            "tokensIn": 1560,
+            "tokensIn": 1565,
             "tokensOut": 41,
-            "costUsd": 0.0005705
+            "costUsd": 0.000572
           }
         }
       ],
@@ -587,7 +587,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_6112556941767985017",
+              "id": "call_1347575031173842135",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
@@ -603,7 +603,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_5420745292696497959",
+              "id": "call_9224743384344177576",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
@@ -619,22 +619,22 @@
         {
           "toolCalls": [
             {
-              "id": "call_12261068153908155920",
+              "id": "call_580148454913253271",
               "name": "ask_user",
               "args": {
-                "question": "I'm having trouble connecting to the maps service to find the Avalon Mall right now. Could you please check your connection or try again in a moment?"
+                "question": "The maps service isn't working right now. Could you please let me know the address or city of the Avalon Mall?"
               }
             }
           ],
           "usage": {
             "tokensIn": 1182,
-            "tokensOut": 46,
-            "costUsd": 0.0004696
+            "tokensOut": 40,
+            "costUsd": 0.0004546
           }
         }
       ],
       "passed": true,
-      "actual": "Asked \"I'm having trouble connecting to the maps service to find the Avalon Mall right now. Could you please check your connection or try again in a moment?\" (no options)"
+      "actual": "Asked \"The maps service isn't working right now. Could you please let me know the address or city of the Avalon Mall?\" (no options)"
     },
     "Model timeout": {
       "answers": [
@@ -650,7 +650,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_16701846761741082576",
+              "id": "call_9559575258631589798",
               "name": "ask_user",
               "args": {
                 "question": "Where are you starting from?"
@@ -672,12 +672,12 @@
         {
           "toolCalls": [
             {
-              "id": "call_11245783734584734801",
+              "id": "call_3585688874261017321",
               "name": "search_nearby_places",
               "args": {
-                "type": "pharmacy",
+                "near_place_ref": "place:p1",
                 "query": "pharmacy",
-                "near_place_ref": "place:p1"
+                "type": "pharmacy"
               }
             }
           ],
@@ -690,7 +690,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_1682247906194403237",
+              "id": "call_8234903483331673005",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "pharmacy"
@@ -706,15 +706,15 @@
         {
           "toolCalls": [
             {
-              "id": "call_17286967004092191659",
+              "id": "call_8066102187141996459",
               "name": "compute_route",
               "args": {
+                "keep_order": true,
                 "stop_refs": [
                   "place:p1",
                   "place:p3",
                   "place:p2"
-                ],
-                "keep_order": true
+                ]
               }
             }
           ],
@@ -727,19 +727,19 @@
         {
           "toolCalls": [
             {
-              "id": "call_7753581499231130690",
+              "id": "call_4907773390629592585",
               "name": "save_trip",
               "args": {
-                "arrive_by": "15:30",
                 "route_ref": "route:r1",
+                "arrive_by": "15:30",
                 "stop_minutes": [
                   {
-                    "place_ref": "place:p1",
-                    "minutes": 5
+                    "minutes": 5,
+                    "place_ref": "place:p1"
                   },
                   {
-                    "minutes": 10,
-                    "place_ref": "place:p3"
+                    "place_ref": "place:p3",
+                    "minutes": 10
                   }
                 ]
               }
@@ -760,7 +760,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_17274654889185822196",
+              "id": "call_9113585255530874270",
               "name": "geocode_place",
               "args": {
                 "query": "Narnia Castle Water Park"
@@ -776,7 +776,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_15144047733434630278",
+              "id": "call_7099192690354198807",
               "name": "geocode_place",
               "args": {
                 "query": "Narnia Castle"
@@ -792,7 +792,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_4111740764615742505",
+              "id": "call_4339275288238471247",
               "name": "ask_user",
               "args": {
                 "question": "I couldn't find \"Narnia Castle Water Park\". Could you please provide the name or address of the destination you'd like to visit?"
@@ -814,18 +814,18 @@
         {
           "toolCalls": [
             {
-              "id": "call_15821440024918578040",
+              "id": "call_9962948039443851897",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
               }
             },
             {
-              "id": "call_15821440024918577953",
+              "id": "call_9962948039443853154",
               "name": "search_nearby_places",
               "args": {
-                "query": "coffee shop",
-                "type": "coffee_shop"
+                "type": "coffee_shop",
+                "query": "coffee shop"
               }
             }
           ],
@@ -838,18 +838,27 @@
         {
           "toolCalls": [
             {
-              "id": "call_15240310283576477384",
+              "id": "call_11081979299168715374",
               "name": "compute_route",
               "args": {
-                "keep_order": false,
                 "stop_refs": [
                   "place:p6",
                   "place:p1"
-                ]
+                ],
+                "keep_order": false
               }
-            },
+            }
+          ],
+          "usage": {
+            "tokensIn": 1478,
+            "tokensOut": 34,
+            "costUsd": 0.0005283999999999999
+          }
+        },
+        {
+          "toolCalls": [
             {
-              "id": "call_15240310283576477939",
+              "id": "call_2043622350448000150",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "coffee_shop"
@@ -857,27 +866,27 @@
             }
           ],
           "usage": {
-            "tokensIn": 1478,
-            "tokensOut": 54,
-            "costUsd": 0.0005784
+            "tokensIn": 1539,
+            "tokensOut": 20,
+            "costUsd": 0.0005117
           }
         },
         {
           "toolCalls": [
             {
-              "id": "call_17889033168125302445",
+              "id": "call_15425431779606508955",
               "name": "save_trip",
               "args": {
-                "unverified": [
-                  "quiet"
-                ],
                 "stop_minutes": [
                   {
                     "place_ref": "place:p6",
                     "minutes": 10
                   }
                 ],
-                "route_ref": "route:r1"
+                "route_ref": "route:r1",
+                "unverified": [
+                  "quiet"
+                ]
               }
             }
           ],
@@ -896,18 +905,18 @@
         {
           "toolCalls": [
             {
-              "id": "call_2951301715524671735",
+              "id": "call_15070060934322220790",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
               }
             },
             {
-              "id": "call_2951301715524672420",
+              "id": "call_15070060934322219783",
               "name": "search_nearby_places",
               "args": {
-                "query": "coffee downtown",
-                "type": "coffee_shop"
+                "type": "coffee_shop",
+                "query": "coffee downtown"
               }
             }
           ],
@@ -920,7 +929,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_9004582724069754428",
+              "id": "call_15343529964221673768",
               "name": "compute_route",
               "args": {
                 "stop_refs": [
@@ -931,7 +940,7 @@
               }
             },
             {
-              "id": "call_9004582724069752879",
+              "id": "call_15343529964221676289",
               "name": "estimate_stop_duration",
               "args": {
                 "type": "coffee_shop"
@@ -947,14 +956,14 @@
         {
           "toolCalls": [
             {
-              "id": "call_4067123765870923658",
+              "id": "call_13763664550243243052",
               "name": "save_trip",
               "args": {
                 "route_ref": "route:r1",
                 "stop_minutes": [
                   {
-                    "minutes": 10,
-                    "place_ref": "place:p4"
+                    "place_ref": "place:p4",
+                    "minutes": 10
                   }
                 ]
               }
@@ -975,7 +984,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_3328843357639484900",
+              "id": "call_14775116386360476525",
               "name": "geocode_place",
               "args": {
                 "query": "Avalon Mall"
@@ -991,13 +1000,13 @@
         {
           "toolCalls": [
             {
-              "id": "call_16645754553520388640",
+              "id": "call_13810882102055676003",
               "name": "compute_route",
               "args": {
+                "keep_order": true,
                 "stop_refs": [
                   "place:p1"
-                ],
-                "keep_order": true
+                ]
               }
             }
           ],
@@ -1010,7 +1019,7 @@
         {
           "toolCalls": [
             {
-              "id": "call_13490736084923281085",
+              "id": "call_818906324659607546",
               "name": "save_trip",
               "args": {
                 "route_ref": "route:r1"
