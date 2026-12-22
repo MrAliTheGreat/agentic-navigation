@@ -1,23 +1,28 @@
 import { z } from "zod";
 import { closestFirst } from "../maps/geo";
 import { type LatLng, MapsError, type MapsProvider, type Place } from "../maps/provider";
-import { type Conversation, addPlace, addRoute, findPlace, findRoute } from "./conversations";
+import { type Conversation, type KnownPlace, addPlace, addRoute } from "./conversations";
 import type { ToolCall } from "./model";
-import { type DraftTrip, STOP_MINUTES } from "./schedule";
+import { STOP_MINUTES, type Schedule, type Stop, type TripPlan, findDeadline, scheduleTrip } from "./schedule";
 
 export type ToolContext = {
     maps: MapsProvider;
     conversation: Conversation;
     origin: LatLng | null;
+    now: Date;
+    utcOffsetMin: number;
 };
+
+// These two end the model's turn: a question for the user, or a finished plan.
+export type Question = { kind: "clarify"; question: string; options: { ref: string; place: Place }[] };
+export type Proposal = { kind: "proposal"; trip: TripPlan; schedule: Schedule; unverified: string[] };
 
 export type ToolOutcome =
     // These two go back to the model. "invalid" means it called the tool wrongly, "failed" that the tool couldn't do it.
     | { kind: "ok"; result: object }
     | { kind: "invalid" | "failed"; message: string }
-    // These two end the model's turn: a question for the user, or a finished plan.
-    | { kind: "ask"; question: string; options: { ref: string; place: Place }[] }
-    | { kind: "save"; trip: DraftTrip; unverified: string[] };
+    | Question
+    | Proposal;
 
 class ToolError extends Error {
     kind: "invalid" | "failed";
@@ -29,13 +34,13 @@ class ToolError extends Error {
 }
 
 function requirePlace({ conversation }: ToolContext, ref: string) {
-    const place = findPlace(conversation, ref);
+    const place = conversation.placesByRef.get(ref);
     if (!place) throw new ToolError("invalid", `Unknown place ref "${ref}". Use only refs that a tool returned.`);
     return place;
 }
 
 function requireRoute({ conversation, origin }: ToolContext, ref: string) {
-    const route = findRoute(conversation, ref);
+    const route = conversation.routesByRef.get(ref);
     if (!route) throw new ToolError("invalid", `Unknown route ref "${ref}". Call compute_route first.`);
     // The user may have moved since an earlier message in this conversation.
     if (route.origin.lat !== origin?.lat || route.origin.lng !== origin?.lng) {
@@ -62,30 +67,44 @@ function showPlaces({ conversation }: ToolContext, places: Place[]): ToolOutcome
 }
 
 // Used for a stop when the model didn't say how long it takes.
-function typicalMinutes(place: Place) {
+function typicalMinutes(place: KnownPlace) {
     const known = Object.entries(STOP_MINUTES).find(([type]) => place.types.includes(type));
     return known ? known[1] : 10;
 }
 
 const Ref = z.string().max(30);
 const Query = z.string().trim().min(1).max(200);
-const Question = z
+const PlaceType = z.enum(Object.keys(STOP_MINUTES) as (keyof typeof STOP_MINUTES)[]);
+
+const LINK = /https?:|www\.|\b[a-z0-9-]+\.(com|net|org|io|ca)\b/i;
+const QuestionText = z
     .string()
     .trim()
     .min(1)
     .max(300)
-    .refine((text) => !/https?:|www\.|\b[a-z0-9-]+\.(com|net|org|io|ca)\b/i.test(text), { message: "Questions can't contain links or web addresses" });
-const PlaceType = z.enum(Object.keys(STOP_MINUTES) as (keyof typeof STOP_MINUTES)[]);
+    .refine((text) => !LINK.test(text), { message: "Questions can't contain links or web addresses" });
+
+const MinutesAtStop = z.strictObject({ place_ref: Ref, minutes: z.int().min(0).max(240) });
 
 const SaveArgs = z
     .strictObject({
         route_ref: Ref,
         arrive_by: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Arrival deadline as 24-hour local time, e.g. 16:30"),
         arrive_within_minutes: z.int().min(1).max(1440).optional().describe("Arrival deadline as minutes from now"),
-        stop_minutes: z.array(z.strictObject({ place_ref: Ref, minutes: z.int().min(0).max(240) })).max(11).default([]),
+        stop_minutes: z.array(MinutesAtStop).max(11).default([]),
         unverified: z.array(z.string().max(100)).max(5).default([]).describe('Wishes no tool could confirm, e.g. "quiet"'),
     })
     .refine((args) => !(args.arrive_by && args.arrive_within_minutes), { message: "Give arrive_by or arrive_within_minutes, not both" });
+
+function withMinutes(stops: KnownPlace[], given: z.output<typeof MinutesAtStop>[], context: ToolContext): Stop[] {
+    const givenMinutes = new Map<KnownPlace, number>();
+    for (const { place_ref, minutes } of given) {
+        const place = requirePlace(context, place_ref);
+        if (!stops.includes(place)) throw new ToolError("invalid", `"${place_ref}" isn't a stop on this route.`);
+        givenMinutes.set(place, minutes);
+    }
+    return stops.map((stop) => ({ ...stop, minutes: givenMinutes.get(stop) ?? stop.minutes ?? typicalMinutes(stop) }));
+}
 
 type Tool<Args extends z.ZodType> = {
     description: string;
@@ -101,8 +120,10 @@ const TOOLS: Record<string, Tool<any>> = {
     geocode_place: tool({
         description: "Find one specific place the user named, or an address. Returns up to 5 candidates.",
         args: z.strictObject({ query: Query }),
-        run: async ({ query }, context) =>
-            showPlaces(context, await context.maps.searchPlaces({ text: query, near: context.origin ?? undefined })),
+        run: async ({ query }, context) => {
+            const places = await context.maps.searchPlaces({ text: query, near: context.origin ?? undefined });
+            return showPlaces(context, places);
+        },
     }),
 
     search_nearby_places: tool({
@@ -110,7 +131,8 @@ const TOOLS: Record<string, Tool<any>> = {
         args: z.strictObject({ query: Query, type: PlaceType.optional(), near_place_ref: Ref.optional() }),
         run: async ({ query, type, near_place_ref }, context) => {
             const near = near_place_ref ? requirePlace(context, near_place_ref).location : requireOrigin(context);
-            return showPlaces(context, await context.maps.searchPlaces({ text: query, type, near }));
+            const places = await context.maps.searchPlaces({ text: query, type, near });
+            return showPlaces(context, places);
         },
     }),
 
@@ -121,9 +143,9 @@ const TOOLS: Record<string, Tool<any>> = {
         run: async ({ stop_refs, keep_order }, context) => {
             const origin = requireOrigin(context);
             const places = stop_refs.map((ref) => requirePlace(context, ref));
-            const destination = places[places.length - 1];
             const onTheWay = places.slice(0, -1);
-            const stops = [...(keep_order ? onTheWay : closestFirst(origin, onTheWay)), destination];
+            const destination = places[places.length - 1];
+            const stops = keep_order ? places : [...closestFirst(origin, onTheWay), destination];
 
             const route = await context.maps.computeRoute({ origin, stops: stops.map((stop) => stop.location) });
             return {
@@ -147,33 +169,23 @@ const TOOLS: Record<string, Tool<any>> = {
 
     ask_user: tool({
         description: "Ask the user one question when something is unclear, such as which of several places they mean. Ends your turn.",
-        args: z.strictObject({ question: Question, option_refs: z.array(Ref).max(5).default([]) }),
-        run: async ({ question, option_refs }, context) => ({
-            kind: "ask",
-            question,
-            options: option_refs.map((ref) => ({ ref, place: requirePlace(context, ref) })),
-        }),
+        args: z.strictObject({ question: QuestionText, option_refs: z.array(Ref).max(5).default([]) }),
+        run: async ({ question, option_refs }, context) => {
+            const options = option_refs.map((ref) => ({ ref, place: requirePlace(context, ref) }));
+            return { kind: "clarify", question, options };
+        },
     }),
 
     save_trip: tool({
         description: "Propose the finished trip to the user, who must confirm it before it's saved. Ends your turn.",
         args: SaveArgs,
-        run: async (request, context) => {
-            const { origin, stops, route } = requireRoute(context, request.route_ref);
-            const trip = {
-                origin,
-                route,
-                stops: stops.map((stop) => ({ ...stop, minutes: stop.minutes ?? typicalMinutes(stop) })),
-                arriveBy: request.arrive_by,
-                arriveWithinMinutes: request.arrive_within_minutes,
-            };
-            for (const { place_ref, minutes } of request.stop_minutes) {
-                const place = requirePlace(context, place_ref);
-                const stop = trip.stops.find(({ id }) => id === place.id);
-                if (!stop) throw new ToolError("invalid", `"${place_ref}" isn't a stop on ${request.route_ref}.`);
-                stop.minutes = minutes;
-            }
-            return { kind: "save", trip, unverified: request.unverified };
+        run: async ({ route_ref, arrive_by, arrive_within_minutes, stop_minutes, unverified }, context) => {
+            const { now, utcOffsetMin, maps } = context;
+            const { origin, stops, route } = requireRoute(context, route_ref);
+            const trip = { origin, stops: withMinutes(stops, stop_minutes, context), route };
+            const deadline = findDeadline({ arriveBy: arrive_by, arriveWithinMinutes: arrive_within_minutes }, now, utcOffsetMin);
+            const schedule = await scheduleTrip(trip, deadline, now, maps);
+            return { kind: "proposal", trip, schedule, unverified };
         },
     }),
 };

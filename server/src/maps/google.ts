@@ -13,32 +13,22 @@ const TIMEOUT_MS = 5_000;
 const MAX_RESULTS = 5;
 const NEAR_RADIUS_M = 10_000;
 
-const PlacesResponse = z.object({
-    places: z
-        .array(
-            z.object({
-                id: z.string(),
-                displayName: z.object({ text: z.string() }),
-                formattedAddress: z.string().optional(),
-                location: z.object({ latitude: z.number(), longitude: z.number() }),
-                types: z.array(z.string()).default([]),
-                accessibilityOptions: z.object({ wheelchairAccessibleParking: z.boolean().optional() }).optional(),
-            }),
-        )
-        .default([]),
+const PlaceResult = z.object({
+    id: z.string(),
+    displayName: z.object({ text: z.string() }),
+    formattedAddress: z.string().optional(),
+    location: z.object({ latitude: z.number(), longitude: z.number() }),
+    types: z.array(z.string()).default([]),
+    accessibilityOptions: z.object({ wheelchairAccessibleParking: z.boolean().optional() }).optional(),
 });
+const PlacesResponse = z.object({ places: z.array(PlaceResult).default([]) });
 
-const RoutesResponse = z.object({
-    routes: z
-        .array(
-            z.object({
-                distanceMeters: z.number().default(0),
-                duration: z.string().regex(/^\d+(\.\d+)?s$/).default("0s"),
-                polyline: z.object({ encodedPolyline: z.string() }),
-            }),
-        )
-        .default([]),
+const RouteResult = z.object({
+    distanceMeters: z.number().default(0),
+    duration: z.string().regex(/^\d+(\.\d+)?s$/).default("0s"),
+    polyline: z.object({ encodedPolyline: z.string() }),
 });
+const RoutesResponse = z.object({ routes: z.array(RouteResult).default([]) });
 
 const auth = new GoogleAuth({ scopes: "https://www.googleapis.com/auth/cloud-platform" });
 
@@ -64,7 +54,15 @@ export function dailyCallLimit(limit: number) {
     };
 }
 
-export type GoogleMapsOptions = {
+function googleLatLng({ lat, lng }: LatLng) {
+    return { latitude: lat, longitude: lng };
+}
+
+function waypoint(location: LatLng) {
+    return { location: { latLng: googleLatLng(location) } };
+}
+
+type GoogleMapsOptions = {
     projectId: string;
     dailyLimit: number;
     getAccessToken?: () => Promise<string>;
@@ -115,20 +113,14 @@ export function createGoogleMapsProvider({
         simulated: false,
 
         async searchPlaces({ text, near, type }) {
-            const { places } = await post(
-                PLACES_URL,
-                PLACE_FIELDS,
-                {
-                    textQuery: text,
-                    pageSize: MAX_RESULTS,
-                    languageCode: "en",
-                    ...(type && { includedType: type, strictTypeFiltering: true }),
-                    ...(near && {
-                        locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: NEAR_RADIUS_M } },
-                    }),
-                },
-                PlacesResponse,
-            );
+            const body = {
+                textQuery: text,
+                pageSize: MAX_RESULTS,
+                languageCode: "en",
+                ...(type && { includedType: type, strictTypeFiltering: true }),
+                ...(near && { locationBias: { circle: { center: googleLatLng(near), radius: NEAR_RADIUS_M } } }),
+            };
+            const { places } = await post(PLACES_URL, PLACE_FIELDS, body, PlacesResponse);
             return places.map((place) => ({
                 id: place.id,
                 name: place.displayName.text,
@@ -141,21 +133,16 @@ export function createGoogleMapsProvider({
         },
 
         async computeRoute({ origin, stops }) {
-            const waypoint = ({ lat, lng }: LatLng) => ({ location: { latLng: { latitude: lat, longitude: lng } } });
-            const { routes } = await post(
-                ROUTES_URL,
-                ROUTE_FIELDS,
-                {
-                    origin: waypoint(origin),
-                    intermediates: stops.slice(0, -1).map(waypoint),
-                    destination: waypoint(stops[stops.length - 1]),
-                    travelMode: "DRIVE",
-                    routingPreference: "TRAFFIC_UNAWARE",
-                    languageCode: "en",
-                    units: "METRIC",
-                },
-                RoutesResponse,
-            );
+            const body = {
+                origin: waypoint(origin),
+                intermediates: stops.slice(0, -1).map(waypoint),
+                destination: waypoint(stops[stops.length - 1]),
+                travelMode: "DRIVE",
+                routingPreference: "TRAFFIC_UNAWARE",
+                languageCode: "en",
+                units: "METRIC",
+            };
+            const { routes } = await post(ROUTES_URL, ROUTE_FIELDS, body, RoutesResponse);
             if (routes.length === 0) throw new MapsError("no_route");
             const [route] = routes;
             return {

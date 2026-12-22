@@ -16,7 +16,7 @@ const ConfigSchema = z
         path: ["GOOGLE_CLOUD_PROJECT"],
     });
 
-export type Config = z.infer<typeof ConfigSchema>;
+type Config = z.infer<typeof ConfigSchema>;
 
 export function loadDotEnv() {
     try {

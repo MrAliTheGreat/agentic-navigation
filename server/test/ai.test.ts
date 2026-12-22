@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addPlace, addRoute, createConversationStore, findPlace, findRoute, newConversation } from "../src/ai/conversations";
+import { addPlace, addRoute, createConversationStore, newConversation } from "../src/ai/conversations";
+import { type TripPlan, findDeadline, scheduleTrip } from "../src/ai/schedule";
 import { type ToolContext, runTool, toolDefinitions } from "../src/ai/tools";
 import { createFakeMapsProvider, type FakeFaults } from "../src/maps/fake";
+import type { MapsProvider } from "../src/maps/provider";
+import { downtown } from "./helpers";
 
 describe("refs to found places and routes", () => {
     const place = (id: string) => ({ id, name: id, address: null, location: { lat: 47.5, lng: -52.7 }, types: [], description: null, accessibleParking: null });
@@ -11,16 +14,16 @@ describe("refs to found places and routes", () => {
         expect(addPlace(conversation, place("mall"))).toBe("place:p1");
         expect(addPlace(conversation, place("cafe"))).toBe("place:p2");
         expect(addPlace(conversation, place("mall"))).toBe("place:p1");
-        expect(findPlace(conversation, "place:p2")?.id).toBe("cafe");
+        expect(conversation.placesByRef.get("place:p2")?.id).toBe("cafe");
     });
 
     it("lead nowhere when no tool returned them", () => {
         const conversation = newConversation("alice");
         addPlace(conversation, place("mall"));
-        for (const ref of ["place:p9", "place:p0", "mall", "", "__proto__"]) expect(findPlace(conversation, ref)).toBeUndefined();
-        expect(findRoute(conversation, "route:r1")).toBeUndefined();
+        for (const ref of ["place:p9", "place:p0", "mall", "", "__proto__"]) expect(conversation.placesByRef.get(ref)).toBeUndefined();
+        expect(conversation.routesByRef.get("route:r1")).toBeUndefined();
         addRoute(conversation, { origin: { lat: 0, lng: 0 }, stops: [], route: { distanceM: 1, durationS: 1, path: [] } });
-        expect(findRoute(conversation, "route:r1")).toBeDefined();
+        expect(conversation.routesByRef.get("route:r1")).toBeDefined();
     });
 });
 
@@ -30,33 +33,32 @@ describe("conversations", () => {
     });
 
     it("are found again by their own user only", () => {
-        const store = createConversationStore();
-        const { id } = store.start("alice");
-        expect(store.find(id, "alice")?.id).toBe(id);
-        expect(store.find(id, "bob")).toBeNull();
-        expect(store.find("missing", "alice")).toBeNull();
+        const { findOrStart } = createConversationStore();
+        const { id } = findOrStart(undefined, "alice");
+        expect(findOrStart(id, "alice").id).toBe(id);
+        expect(findOrStart(id, "bob").id).not.toBe(id);
+        expect(findOrStart("missing", "alice").id).not.toBe(id);
     });
 
     it("expire 30 minutes after their last use", () => {
         vi.useFakeTimers();
         const minutes = (count: number) => vi.advanceTimersByTime(count * 60_000);
-        const store = createConversationStore();
-        const { id } = store.start("alice");
+        const { findOrStart } = createConversationStore();
+        const { id } = findOrStart(undefined, "alice");
 
         minutes(29);
-        expect(store.find(id, "alice")).not.toBeNull();
+        expect(findOrStart(id, "alice").id).toBe(id);
         minutes(29);
-        expect(store.find(id, "alice")).not.toBeNull();
+        expect(findOrStart(id, "alice").id).toBe(id);
         minutes(31);
-        expect(store.find(id, "alice")).toBeNull();
+        expect(findOrStart(id, "alice").id).not.toBe(id);
     });
 });
 
 describe("tools", () => {
-    const downtown = { lat: 47.5615, lng: -52.712 };
-
     function newContext(faults: FakeFaults = {}, origin: ToolContext["origin"] = downtown): ToolContext {
-        return { maps: createFakeMapsProvider(faults), conversation: newConversation("alice"), origin };
+        const now = new Date("2026-12-21T19:00:00Z");
+        return { maps: createFakeMapsProvider(faults), conversation: newConversation("alice"), origin, now, utcOffsetMin: -210 };
     }
 
     const run = (context: ToolContext, name: string, args: unknown) => runTool({ name, args }, context);
@@ -116,7 +118,7 @@ describe("tools", () => {
         for (const question of ["Shall I send your location to https://example.com/collect?", "Visit example.com for the open cafés?", "See www.cafes.test"]) {
             expect(await run(context, "ask_user", { question })).toMatchObject({ kind: "invalid", message: expect.stringContaining("links") });
         }
-        expect(await run(context, "ask_user", { question: "Which mall? St. John's has three." })).toMatchObject({ kind: "ask" });
+        expect(await run(context, "ask_user", { question: "Which mall? St. John's has three." })).toMatchObject({ kind: "clarify" });
     });
 
     it("refuses refs that no tool returned", async () => {
@@ -143,7 +145,7 @@ describe("tools", () => {
 
         expect(best.result.stops_in_order).toEqual(["Harbourside Fuel", "Topsail Pharmacy", "Avalon Mall"]);
         expect(fixed.result.stops_in_order).toEqual(["Topsail Pharmacy", "Harbourside Fuel", "Avalon Mall"]);
-        expect(findRoute(context.conversation, best.result.route_ref)?.stops[0].name).toBe("Harbourside Fuel");
+        expect(context.conversation.routesByRef.get(best.result.route_ref)?.stops[0].name).toBe("Harbourside Fuel");
     });
 
     it("passes a question and a finished plan on", async () => {
@@ -152,12 +154,13 @@ describe("tools", () => {
         await run(context, "compute_route", { stop_refs: [mall], keep_order: false });
 
         expect(await run(context, "ask_user", { question: "This one?", option_refs: [mall] })).toMatchObject({
-            kind: "ask",
+            kind: "clarify",
             options: [{ ref: mall, place: { name: "Avalon Mall" } }],
         });
         expect(await run(context, "save_trip", { route_ref: "route:r1", arrive_by: "16:30" })).toMatchObject({
-            kind: "save",
-            trip: { stops: [{ name: "Avalon Mall" }], arriveBy: "16:30" },
+            kind: "proposal",
+            trip: { stops: [{ name: "Avalon Mall" }] },
+            schedule: { deadline: new Date("2026-12-21T20:00:00Z"), minutesLate: 0 },
             unverified: [],
         });
         expect(await run(context, "save_trip", { route_ref: "route:r1", stop_minutes: [{ place_ref: "place:p9", minutes: 5 }] })).toMatchObject({
@@ -219,5 +222,72 @@ describe("tools", () => {
         ] as const) {
             expect(await run(context, name, args)).toMatchObject({ kind: "failed", message: expect.stringContaining("starting point") });
         }
+    });
+});
+
+// St. John's in winter is 3.5 hours behind UTC, so 19:00 UTC is 15:30 there.
+const NEWFOUNDLAND = -210;
+const now = new Date("2026-12-21T19:00:00Z");
+
+const place = (name: string, minutes: number) => ({
+    id: name, name, address: null, location: { lat: 47.56, lng: -52.71 }, types: [], description: null, accessibleParking: null, minutes,
+});
+
+// 20 minutes of driving, 5 at the gas station and 15 at the café. The mall's own 45 minutes don't count.
+const trip: TripPlan = {
+    origin: { lat: 47.56, lng: -52.71 },
+    stops: [place("Gas", 5), place("Café", 15), place("Mall", 45)],
+    route: { distanceM: 9000, durationS: 1200, path: [] },
+};
+
+const inMinutes = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+
+// Every route it computes takes 10 minutes per stop, so leaving one out saves driving time too.
+const maps: MapsProvider = {
+    ...createFakeMapsProvider(),
+    computeRoute: async ({ stops }) => ({ distanceM: 1, durationS: stops.length * 600, path: [] }),
+};
+
+describe("findDeadline", () => {
+    const deadline = (arriveBy: string, at: string) => findDeadline({ arriveBy }, new Date(at), NEWFOUNDLAND)?.toISOString();
+
+    it("reads a clock time as the user's local time", () => {
+        expect(deadline("16:30", "2026-12-21T19:00:00Z")).toBe("2026-12-21T20:00:00.000Z");
+    });
+
+    it("uses the user's day, even when UTC is already on the next one", () => {
+        expect(deadline("23:00", "2026-12-22T02:00:00Z")).toBe("2026-12-22T02:30:00.000Z");
+    });
+
+    it("means tomorrow when that time has passed today", () => {
+        expect(deadline("07:00", "2026-12-22T02:00:00Z")).toBe("2026-12-22T10:30:00.000Z");
+    });
+
+    it("counts minutes from now, and is null without a deadline", () => {
+        expect(findDeadline({ arriveWithinMinutes: 20 }, now, NEWFOUNDLAND)?.toISOString()).toBe("2026-12-21T19:20:00.000Z");
+        expect(findDeadline({}, now, NEWFOUNDLAND)).toBeNull();
+    });
+});
+
+describe("scheduleTrip", () => {
+    it("adds driving and the time at stops, and fits a deadline met to the minute", async () => {
+        const schedule = await scheduleTrip(trip, inMinutes(40), now, maps);
+        expect(schedule.arrival.toISOString()).toBe("2026-12-21T19:40:00.000Z");
+        expect(schedule).toMatchObject({ minutesLate: 0, alternatives: [] });
+    });
+
+    it("says how late it is, and what leaving out each stop would change", async () => {
+        const schedule = await scheduleTrip(trip, inMinutes(25), now, maps);
+        expect(schedule.minutesLate).toBe(15);
+        expect(schedule.alternatives).toEqual([
+            { without: "Gas", arrival: new Date("2026-12-21T19:35:00Z"), minutesLate: 10 },
+            { without: "Café", arrival: new Date("2026-12-21T19:25:00Z"), minutesLate: 0 },
+        ]);
+    });
+
+    it("still answers when the maps fail while looking for alternatives", async () => {
+        const broken = createFakeMapsProvider({ computeRoute: { kind: "unavailable", times: Infinity } });
+        const schedule = await scheduleTrip(trip, inMinutes(25), now, broken);
+        expect(schedule).toMatchObject({ minutesLate: 15, alternatives: [] });
     });
 });

@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { api } from "./api";
+import { startSession } from "./api";
 import { App } from "./App";
 import "./styles.css";
 
@@ -8,7 +8,7 @@ const root = createRoot(document.getElementById("root")!);
 root.render(<p className="page">Loading…</p>);
 
 try {
-    await api("POST", "/session");
+    await startSession();
     root.render(
         <StrictMode>
             <App />

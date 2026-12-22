@@ -1,30 +1,12 @@
-import type { LatLng } from "../../server/src/maps/provider";
-import { distanceText, durationText, timeText } from "./format";
-
-export type Proposal = {
-    kind: "proposal";
-    simulated: boolean;
-    trip: {
-        id: string;
-        distanceM: number;
-        durationS: number;
-        stops: { name: string; location: LatLng; minutes: number }[];
-    };
-    path: LatLng[];
-    schedule: {
-        arrival: string;
-        deadline: string | null;
-        minutesLate: number;
-        alternatives: { without: string; arrival: string; minutesLate: number }[];
-    };
-    unverified: string[];
-};
+import type { Proposal } from "./api";
+import { deadlineText, distanceText, durationText, timeText } from "./format";
 
 type Props = { proposal: Proposal; confirmLabel: string; busy: boolean; onConfirm: () => void; onAsk: (message: string) => void };
 
 export function ProposalCard({ proposal, confirmLabel, busy, onConfirm, onAsk }: Props) {
-    const { trip, schedule, unverified, simulated } = proposal;
-    const { deadline, minutesLate, alternatives } = schedule;
+    const { trip, unverified, simulated } = proposal;
+    const { arrival, deadline, minutesLate, alternatives } = proposal.schedule;
+    const destinationIndex = trip.stops.length - 1;
 
     return (
         <div className="card">
@@ -32,19 +14,14 @@ export function ProposalCard({ proposal, confirmLabel, busy, onConfirm, onAsk }:
                 {trip.stops.map((stop, index) => (
                     <li key={index}>
                         {stop.name}
-                        <span className="note">{index === trip.stops.length - 1 ? " (destination)" : `, about ${stop.minutes} min`}</span>
+                        <span className="note">{index === destinationIndex ? " (destination)" : `, about ${stop.minutes} min`}</span>
                     </li>
                 ))}
             </ol>
             <p className="route-summary">
-                <strong>Arrive around {timeText(schedule.arrival)}</strong>
+                <strong>Arrive around {timeText(arrival)}</strong>
             </p>
-            {deadline && minutesLate === 0 && <p className="good">In time for your {timeText(deadline)} deadline.</p>}
-            {deadline && minutesLate > 0 && (
-                <p className="error">
-                    {durationText(minutesLate * 60)} too late for your {timeText(deadline)} deadline.
-                </p>
-            )}
+            {deadline && <p className={minutesLate > 0 ? "error" : "good"}>{deadlineText(deadline, minutesLate * 60)}</p>}
 
             {alternatives.length > 0 && (
                 <ul className="places">
@@ -64,7 +41,8 @@ export function ProposalCard({ proposal, confirmLabel, busy, onConfirm, onAsk }:
 
             {unverified.length > 0 && <p>Couldn't confirm: {unverified.join(", ")}. Please check this yourself.</p>}
             <p className="note">
-                {durationText(trip.durationS)} of driving, {distanceText(trip.distanceM)}, without live traffic. Times at stops are estimates.
+                {durationText(trip.durationS)} of driving, {distanceText(trip.distanceM)}, without live traffic. Times at stops are
+                estimates.
             </p>
             {simulated && <p className="note">Simulated places and route, not real data.</p>}
 

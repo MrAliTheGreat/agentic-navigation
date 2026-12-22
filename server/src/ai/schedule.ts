@@ -21,13 +21,7 @@ export const STOP_MINUTES = {
 
 export type Stop = Place & { minutes: number };
 
-export type DraftTrip = {
-    origin: LatLng;
-    stops: Stop[];
-    route: Route;
-    arriveBy?: string;
-    arriveWithinMinutes?: number;
-};
+export type TripPlan = { origin: LatLng; stops: Stop[]; route: Route };
 
 export type Schedule = {
     arrival: Date;
@@ -45,7 +39,9 @@ export function clockTime(time: Date, utcOffsetMin: number) {
     return addMinutes(time, utcOffsetMin).toISOString().slice(11, 16);
 }
 
-export function findDeadline({ arriveBy, arriveWithinMinutes }: DraftTrip, now: Date, utcOffsetMin: number) {
+type DeadlineWish = { arriveBy?: string; arriveWithinMinutes?: number };
+
+export function findDeadline({ arriveBy, arriveWithinMinutes }: DeadlineWish, now: Date, utcOffsetMin: number) {
     if (arriveWithinMinutes) return addMinutes(now, arriveWithinMinutes);
     if (!arriveBy) return null;
 
@@ -59,30 +55,31 @@ export function findDeadline({ arriveBy, arriveWithinMinutes }: DraftTrip, now: 
 }
 
 function findArrival(now: Date, route: Route, stops: Stop[]) {
-    const minutesAtStops = stops.slice(0, -1).reduce((total, stop) => total + stop.minutes, 0);
+    const stopsOnTheWay = stops.slice(0, -1);
+    const minutesAtStops = stopsOnTheWay.reduce((total, stop) => total + stop.minutes, 0);
     return addMinutes(now, route.durationS / 60 + minutesAtStops);
 }
 
 function findMinutesLate(arrival: Date, deadline: Date | null) {
-    return deadline ? Math.max(0, Math.ceil((arrival.getTime() - deadline.getTime()) / MINUTE_MS)) : 0;
+    if (!deadline || arrival <= deadline) return 0;
+    return Math.ceil((arrival.getTime() - deadline.getTime()) / MINUTE_MS);
 }
 
-async function findAlternatives(trip: DraftTrip, maps: MapsProvider, now: Date, deadline: Date | null) {
-    const stopsOnTheWay = trip.stops.slice(0, -1).slice(0, MAX_ALTERNATIVES);
-    return Promise.all(
-        stopsOnTheWay.map(async (skipped) => {
-            const stops = trip.stops.filter((stop) => stop !== skipped);
-            const route = await maps.computeRoute({ origin: trip.origin, stops: stops.map((stop) => stop.location) });
-            const arrival = findArrival(now, route, stops);
-            return { without: skipped.name, arrival, minutesLate: findMinutesLate(arrival, deadline) };
-        }),
-    );
+async function scheduleWithout(skipped: Stop, trip: TripPlan, deadline: Date | null, now: Date, maps: MapsProvider) {
+    const stops = trip.stops.filter((stop) => stop !== skipped);
+    const route = await maps.computeRoute({ origin: trip.origin, stops: stops.map((stop) => stop.location) });
+    const arrival = findArrival(now, route, stops);
+    return { without: skipped.name, arrival, minutesLate: findMinutesLate(arrival, deadline) };
 }
 
-export async function scheduleTrip(trip: DraftTrip, maps: MapsProvider, now: Date, utcOffsetMin: number): Promise<Schedule> {
-    const deadline = findDeadline(trip, now, utcOffsetMin);
+async function findAlternatives(trip: TripPlan, deadline: Date | null, now: Date, maps: MapsProvider) {
+    const canBeSkipped = trip.stops.slice(0, -1).slice(0, MAX_ALTERNATIVES);
+    return Promise.all(canBeSkipped.map((stop) => scheduleWithout(stop, trip, deadline, now, maps)));
+}
+
+export async function scheduleTrip(trip: TripPlan, deadline: Date | null, now: Date, maps: MapsProvider): Promise<Schedule> {
     const arrival = findArrival(now, trip.route, trip.stops);
     const minutesLate = findMinutesLate(arrival, deadline);
-    const alternatives = minutesLate > 0 ? await findAlternatives(trip, maps, now, deadline).catch(() => []) : [];
+    const alternatives = minutesLate > 0 ? await findAlternatives(trip, deadline, now, maps).catch(() => []) : [];
     return { arrival, deadline, minutesLate, alternatives };
 }

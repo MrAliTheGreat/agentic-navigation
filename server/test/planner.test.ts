@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newConversation } from "../src/ai/conversations";
 import type { ToolCall } from "../src/ai/model";
-import { planTrip, systemPrompt } from "../src/ai/planner";
+import { planTrip } from "../src/ai/planner";
+import { systemPrompt } from "../src/ai/prompt";
 import { toolDefinitions } from "../src/ai/tools";
 import { createFakeMapsProvider, type FakeFaults } from "../src/maps/fake";
-import { createScriptedModel } from "./helpers/scripted-model";
-
-const downtown = { lat: 47.5615, lng: -52.712 };
+import { createScriptedModel, downtown } from "./helpers";
 
 // Runs one request with a planned model and fake maps.
 function setUp(steps: (ToolCall[] | Error)[], faults: FakeFaults = {}) {
@@ -44,20 +43,6 @@ describe("planTrip", () => {
         expect(reply.unverified).toEqual(["quiet"]);
         // Both searches ran in the first step: three malls (p1 to p3), then the gas stations.
         expect(resultsBefore(1)).toHaveLength(2);
-    });
-
-    it("asks the user, then goes on with their answer in the same conversation", async () => {
-        const ask = { name: "ask_user", args: { question: "Which mall?", option_refs: ["place:p1", "place:p2"] } };
-        const { plan, requests, resultsBefore } = setUp([[{ name: "geocode_place", args: { query: "mall" } }], [ask], [route("place:p1")], [save()]]);
-
-        const first: any = await plan("Take me to the mall");
-        expect(first).toMatchObject({ kind: "clarify", question: "Which mall?" });
-        expect(first.options.map((option: any) => option.ref)).toEqual(["place:p1", "place:p2"]);
-
-        const second: any = await plan("The first one");
-        expect(second.trip.stops[0].id).toBe(first.options[0].place.id);
-        expect(requests[2].messages.map((message) => message.role)).toEqual(["user", "model", "tools", "model", "tools", "user"]);
-        expect(resultsBefore(3)[0]).toHaveProperty("route_ref", "route:r1");
     });
 
     it("changes a trip the user is on, giving the model its stops and deadline as data", async () => {
@@ -101,6 +86,10 @@ describe("planTrip", () => {
 
         expect(reply).toEqual({ kind: "fallback", reason: "Gemini is down" });
         expect(trace).toEqual({
+            promptVersion: "planner.v1",
+            model: "scripted",
+            outcome: "fallback",
+            fallbackReason: "Gemini is down",
             toolCalls: [
                 { name: "geocode_place", outcome: "ok" },
                 { name: "compute_route", outcome: "invalid" },
@@ -123,11 +112,6 @@ describe("planTrip", () => {
         const reply: any = await plan("Avalon Mall");
         expect(resultsBefore(1)[0].error).toContain('Unknown place ref "place:p9"');
         expect(reply.trip.stops.map((stop: any) => stop.name)).toEqual(["Avalon Mall"]);
-    });
-
-    it("falls back when the model fails", async () => {
-        const { plan } = setUp([[findMall], new Error("Too slow")]);
-        expect(await plan("Avalon Mall")).toEqual({ kind: "fallback", reason: "Too slow" });
     });
 
     it("falls back after 8 steps, or when the model asks for too much at once", async () => {

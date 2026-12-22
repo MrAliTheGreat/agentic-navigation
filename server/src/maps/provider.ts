@@ -10,16 +10,12 @@ export type Place = {
     accessibleParking: boolean | null;
 };
 
-export type SearchPlacesInput = { text: string; near?: LatLng; type?: string };
-
-export type ComputeRouteInput = { origin: LatLng; stops: LatLng[] };
-
 export type Route = { distanceM: number; durationS: number; path: LatLng[] };
 
 export interface MapsProvider {
     simulated: boolean;
-    searchPlaces(input: SearchPlacesInput): Promise<Place[]>;
-    computeRoute(input: ComputeRouteInput): Promise<Route>;
+    searchPlaces(input: { text: string; near?: LatLng; type?: string }): Promise<Place[]>;
+    computeRoute(input: { origin: LatLng; stops: LatLng[] }): Promise<Route>;
 }
 
 export type MapsErrorKind = "timeout" | "unavailable" | "bad_response" | "limit_reached" | "no_route";

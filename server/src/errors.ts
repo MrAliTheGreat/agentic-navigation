@@ -31,7 +31,7 @@ export function notFound(req: Request, res: Response) {
 }
 
 // 4 arguments = Express error handler
-export function errorHandler(err: any, req: Request, res: Response, next: NextFunction) {
+export function errorHandler(err: any, req: Request, res: Response, _next: NextFunction) {
     if (err instanceof HttpError) {
         sendError(res, err.status, err.code, err.message);
     } else if (err instanceof MapsError) {

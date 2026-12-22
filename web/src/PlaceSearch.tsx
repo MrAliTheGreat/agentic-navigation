@@ -1,6 +1,6 @@
 import { type SubmitEvent, useState } from "react";
 import type { LatLng, Place } from "../../server/src/maps/provider";
-import { api, useAction } from "./api";
+import { searchPlaces, useAction } from "./api";
 
 type Props = { label: string; near?: LatLng; initialText?: string; onPick: (place: Place) => void };
 
@@ -31,10 +31,7 @@ export function PlaceSearch({ label, near, initialText = "", onPick }: Props) {
     function search(event: SubmitEvent) {
         event.preventDefault();
         setResult(null);
-        run(async () => {
-            const query = new URLSearchParams({ text, ...(near && { lat: String(near.lat), lng: String(near.lng) }) });
-            setResult(await api<SearchResult>("GET", `/places/search?${query}`));
-        });
+        run(async () => setResult(await searchPlaces(text, near)));
     }
 
     function pick(place: Place) {
@@ -48,7 +45,12 @@ export function PlaceSearch({ label, near, initialText = "", onPick }: Props) {
             <form className="search" onSubmit={search}>
                 <label>
                     {label}
-                    <input value={text} onChange={(event) => setText(event.target.value)} maxLength={200} placeholder="A place or address" />
+                    <input
+                        value={text}
+                        onChange={(event) => setText(event.target.value)}
+                        maxLength={200}
+                        placeholder="A place or address"
+                    />
                 </label>
                 <button disabled={busy || !text.trim()}>{busy ? "Searching…" : "Search"}</button>
             </form>

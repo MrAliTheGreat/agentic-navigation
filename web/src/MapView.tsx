@@ -44,23 +44,26 @@ function MapOrMessage(props: Props) {
     );
 }
 
+type GoogleMap = NonNullable<ReturnType<typeof useMap>>;
+
+function showAll(map: GoogleMap, points: LatLng[]) {
+    if (points.length === 1) {
+        map.panTo(points[0]);
+        return;
+    }
+    const lats = points.map((point) => point.lat);
+    const lngs = points.map((point) => point.lng);
+    const box = { north: Math.max(...lats), south: Math.min(...lats), east: Math.max(...lngs), west: Math.min(...lngs) };
+    map.fitBounds(box, 60);
+}
+
 function TripMarkers({ origin, stops, path, follow }: Props) {
     const map = useMap();
 
     useEffect(() => {
-        const points = [...stops.map((stop) => stop.location), ...(path ?? [])];
-        if (origin) points.push(origin);
+        const points = [...stops.map((stop) => stop.location), ...(path ?? []), ...(origin ? [origin] : [])];
         // While driving, the map stays on the user.
-        if (!map || points.length === 0 || follow) return;
-
-        if (points.length === 1) {
-            map.panTo(points[0]);
-            return;
-        }
-        const lats = points.map((point) => point.lat);
-        const lngs = points.map((point) => point.lng);
-        const box = { north: Math.max(...lats), south: Math.min(...lats), east: Math.max(...lngs), west: Math.min(...lngs) };
-        map.fitBounds(box, 60);
+        if (map && points.length > 0 && !follow) showAll(map, points);
     }, [map, origin, stops, path, follow]);
 
     useEffect(() => {

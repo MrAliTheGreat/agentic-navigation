@@ -3,22 +3,23 @@ import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolCall } from "../src/ai/model";
 import { createApp } from "../src/app";
-import { createPool } from "../src/db/pool";
 import { redact } from "../src/db/traces";
 import { createFakeMapsProvider } from "../src/maps/fake";
-import { testDatabaseUrl } from "./helpers/db";
-import { createScriptedModel } from "./helpers/scripted-model";
+import { createScriptedModel, createTestPool, downtown, newCookie } from "./helpers";
 
-const pool = createPool(testDatabaseUrl("TEST_DATABASE_URL"));
+const pool = createTestPool();
 
 // An app whose model gives planned answers. ask() sends one message to the planner.
 async function setUp(steps: (ToolCall[] | Error)[]) {
     const { model, requests } = createScriptedModel(steps);
     const app = createApp({ pool, maps: createFakeMapsProvider(), model });
-    const newUser = async () => (await request(app).post("/api/session")).get("Set-Cookie")![0].split(";")[0];
-    const body = { message: "Avalon Mall", origin: { label: "Current location", location: { lat: 47.5615, lng: -52.712 } }, utcOffsetMin: -210 };
+    const newUser = () => newCookie(app);
+    const body = { message: "Avalon Mall", origin: { label: "Current location", location: downtown }, utcOffsetMin: -210 };
     const ask = (cookie: string, more: object = {}) => request(app).post("/api/plan").set("Cookie", cookie).send({ ...body, ...more });
-    return { app, ask, newUser, requests };
+    const confirm = (cookie: string, tripId: string) =>
+        request(app).post(`/api/trips/${tripId}/confirm`).set("Cookie", cookie).set("Idempotency-Key", randomUUID()).expect(200);
+    const history = async (cookie: string) => (await request(app).get("/api/trips").set("Cookie", cookie)).body.trips;
+    return { ask, confirm, history, newUser, requests };
 }
 
 const find = [{ name: "geocode_place", args: { query: "Avalon Mall" } }];
@@ -39,9 +40,8 @@ afterAll(async () => {
 
 describe("POST /api/plan", () => {
     it("returns a proposal that becomes a trip only once it's confirmed", async () => {
-        const { app, ask, newUser } = await setUp([find, route, save]);
+        const { ask, confirm, history, newUser } = await setUp([find, route, save]);
         const alice = await newUser();
-        const history = async () => (await request(app).get("/api/trips").set("Cookie", alice)).body.trips;
 
         const res = await ask(alice);
 
@@ -50,10 +50,10 @@ describe("POST /api/plan", () => {
         expect(res.body.trip).toMatchObject({ status: "proposed", originLabel: "Current location", stops: [{ name: "Avalon Mall" }] });
         expect(res.body.trip.deadline).toBe(res.body.schedule.deadline);
         expect(res.body.path).toHaveLength(2);
-        expect(await history()).toEqual([]);
+        expect(await history(alice)).toEqual([]);
 
-        await request(app).post(`/api/trips/${res.body.trip.id}/confirm`).set("Cookie", alice).set("Idempotency-Key", randomUUID()).expect(200);
-        expect(await history()).toHaveLength(1);
+        await confirm(alice, res.body.trip.id);
+        expect(await history(alice)).toHaveLength(1);
     });
 
     it("returns a question, and continues the conversation with the answer", async () => {
@@ -72,19 +72,17 @@ describe("POST /api/plan", () => {
 
     it("changes a confirmed trip, which stays as it is until the change is confirmed", async () => {
         const changed = [{ name: "compute_route", args: { stop_refs: ["place:p1"], keep_order: true } }];
-        const { app, ask, newUser } = await setUp([find, route, save, changed, save]);
+        const { ask, confirm, history, newUser } = await setUp([find, route, save, changed, save]);
         const alice = await newUser();
-        const confirm = (id: string) => request(app).post(`/api/trips/${id}/confirm`).set("Cookie", alice).set("Idempotency-Key", randomUUID());
-        const statusOf = async (id: string) => (await request(app).get(`/api/trips/${id}`).set("Cookie", alice)).body.trip.status;
         const original = (await ask(alice)).body.trip.id;
-        await confirm(original);
+        await confirm(alice, original);
 
         const change = await ask(alice, { message: "Add a pharmacy", tripId: original });
         expect(change.body.trip).toMatchObject({ status: "proposed", replacesTripId: original });
-        expect(await statusOf(original)).toBe("confirmed");
+        expect(await history(alice)).toMatchObject([{ id: original, status: "confirmed" }]);
 
-        await confirm(change.body.trip.id);
-        expect(await statusOf(original)).toBe("replaced");
+        await confirm(alice, change.body.trip.id);
+        expect(await history(alice)).toMatchObject([{ status: "confirmed" }, { id: original, status: "replaced" }]);
         // It can't be changed a second time, and nobody else can change it at all.
         expect((await ask(alice, { tripId: original })).status).toBe(409);
         expect((await ask(await newUser(), { tripId: change.body.trip.id })).status).toBe(404);
@@ -92,10 +90,10 @@ describe("POST /api/plan", () => {
 
     it("leaves out the stops the user has already visited", async () => {
         const both = [{ name: "compute_route", args: { stop_refs: ["place:p2", "place:p1"], keep_order: true } }];
-        const { app, ask, newUser, requests } = await setUp([find, both, save, question]);
+        const { ask, confirm, newUser, requests } = await setUp([find, both, save, question]);
         const alice = await newUser();
         const { trip } = (await ask(alice)).body;
-        await request(app).post(`/api/trips/${trip.id}/confirm`).set("Cookie", alice).set("Idempotency-Key", randomUUID());
+        await confirm(alice, trip.id);
 
         await ask(alice, { message: "Add coffee", tripId: trip.id, visitedStops: 1 });
 
@@ -158,7 +156,7 @@ describe("traces", () => {
             outcome: "clarify",
             tool_calls: [
                 { name: "geocode_place", outcome: "ok" },
-                { name: "ask_user", outcome: "ask" },
+                { name: "ask_user", outcome: "clarify" },
             ],
             tokens_in: 200,
             tokens_out: 40,

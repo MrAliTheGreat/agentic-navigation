@@ -73,9 +73,23 @@ h1 {
     margin: 0 0 0.75rem;
 }
 
-.note {
+.note,
+label {
     color: var(--muted);
     font-size: 0.85rem;
+}
+
+input,
+textarea {
+    display: block;
+    width: 100%;
+    margin-top: 0.25rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    font-size: 1rem;
 }
 
 .search {
@@ -87,43 +101,15 @@ h1 {
 
 .search label {
     flex: 1;
-    font-size: 0.85rem;
-    color: var(--muted);
-}
-
-.search input {
-    display: block;
-    width: 100%;
-    margin-top: 0.25rem;
-    padding: 0.5rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text);
-    font: inherit;
-    font-size: 1rem;
-}
-
-.chat label {
-    display: block;
-    margin-bottom: 0.5rem;
-    color: var(--muted);
-    font-size: 0.85rem;
 }
 
 .chat textarea {
-    display: block;
-    width: 100%;
-    margin-top: 0.25rem;
-    padding: 0.5rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text);
-    font: inherit;
-    font-size: 1rem;
+    margin-bottom: 0.5rem;
     resize: vertical;
 }
 
-.chat button.link {
+.chat button.link,
+.card button.link {
     margin-left: 0.75rem;
 }
 
@@ -137,10 +123,6 @@ h1 {
 .visited {
     color: var(--muted);
     text-decoration: line-through;
-}
-
-.card button.link {
-    margin-left: 0.75rem;
 }
 
 .card .places {
@@ -196,7 +178,8 @@ h1 {
     margin-bottom: 0.4rem;
 }
 
-.stops button {
+.stops button,
+.history li > button {
     margin-left: 0.6rem;
     font-size: 0.85rem;
 }
@@ -211,11 +194,6 @@ h1 {
     margin-bottom: 0.75rem;
 }
 
-.history li > button {
-    margin-left: 0.6rem;
-    font-size: 0.85rem;
-}
-
 .history .note {
     display: block;
 }
@@ -225,13 +203,17 @@ h1 {
     font-size: 1.1rem;
 }
 
+.stop-pin,
+.origin-dot {
+    border: 2px solid white;
+    border-radius: 50%;
+    box-shadow: 0 0 4px rgb(0 0 0 / 40%);
+}
+
 .stop-pin {
     width: 26px;
     height: 26px;
-    border: 2px solid white;
-    border-radius: 50%;
     background: var(--error);
-    box-shadow: 0 0 4px rgb(0 0 0 / 40%);
     color: white;
     font-size: 0.85rem;
     font-weight: 600;
@@ -242,10 +224,8 @@ h1 {
 .origin-dot {
     width: 18px;
     height: 18px;
-    border: 3px solid white;
-    border-radius: 50%;
+    border-width: 3px;
     background: var(--accent);
-    box-shadow: 0 0 4px rgb(0 0 0 / 40%);
 }
 
 .map-message {

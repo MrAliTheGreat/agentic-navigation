@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LatLng } from "../../server/src/maps/provider";
-import { type Progress, arrivalTime, isOffRoute, locateOnRoute, startOfTrip, updateProgress } from "../src/navigation";
+import { type Progress, arrivalTime, needsNewRoute, locateOnRoute, startOfTrip, updateProgress } from "../src/navigation";
 
 // A map in metres around St. John's, so the distances in these tests are easy to read.
 const at = (east: number, north: number): LatLng => ({ lat: 47.5 + north / 111_195, lng: -52.7 + east / 75_123 });
@@ -30,7 +30,7 @@ describe("locateOnRoute", () => {
 
 describe("arrivalTime", () => {
     const now = new Date("2026-12-21T12:00:00Z");
-    const plan = { driveS: 1200, stops: [{ minutes: 5 }, { minutes: 15 }, { minutes: 45 }] };
+    const plan = { durationS: 1200, stops: [{ minutes: 5 }, { minutes: 15 }, { minutes: 45 }] };
     const minutesFromNow = (nextStop: number, routeLeft: number) =>
         (arrivalTime(plan, { nextStop, routeLeft, offRouteReadings: 0 }, now).getTime() - now.getTime()) / 60_000;
 
@@ -62,13 +62,13 @@ describe("updateProgress", () => {
 
     it("is off the route only after three readings in a row", () => {
         const off = at(500, 200);
-        expect(isOffRoute(drive([off, off]))).toBe(false);
-        expect(isOffRoute(drive([off, off, off]))).toBe(true);
-        expect(isOffRoute(drive([off, off, at(500, 0), off]))).toBe(false);
+        expect(needsNewRoute(drive([off, off]))).toBe(false);
+        expect(needsNewRoute(drive([off, off, off]))).toBe(true);
+        expect(needsNewRoute(drive([off, off, at(500, 0), off]))).toBe(false);
     });
 
     it("allows for a GPS that isn't sure where it is", () => {
         const off = at(500, 200);
-        expect(isOffRoute(drive([off, off, off], 300))).toBe(false);
+        expect(needsNewRoute(drive([off, off, off], 300))).toBe(false);
     });
 });

@@ -1,34 +1,26 @@
 import { useEffect, useState } from "react";
-import { api, useAction } from "./api";
+import { type Trip, deleteAllTrips, deleteTrip, listTrips, useAction } from "./api";
 import { distanceText, durationText } from "./format";
 
-type SavedTrip = {
-    id: string;
-    status: "confirmed" | "replaced";
-    createdAt: string;
-    distanceM: number;
-    durationS: number;
-    stops: { name: string }[];
-};
-
 export function HistorySection({ savedCount }: { savedCount: number }) {
-    const [trips, setTrips] = useState<SavedTrip[]>([]);
+    const [trips, setTrips] = useState<Trip[]>([]);
     const { busy, error, run } = useAction();
 
     async function load() {
-        setTrips((await api<{ trips: SavedTrip[] }>("GET", "/trips")).trips);
+        const saved = await listTrips();
+        setTrips(saved.trips);
     }
 
     useEffect(() => {
         run(load);
     }, [savedCount]);
 
-    function remove(path: string) {
-        run(() => api<void>("DELETE", path).finally(load));
+    function remove(id: string) {
+        run(() => deleteTrip(id).finally(load));
     }
 
     function removeAll() {
-        if (window.confirm("Delete all your saved trips? This can't be undone.")) remove("/trips");
+        if (window.confirm("Delete all your saved trips? This can't be undone.")) run(() => deleteAllTrips().finally(load));
     }
 
     return (
@@ -47,7 +39,7 @@ export function HistorySection({ savedCount }: { savedCount: number }) {
                                 className="link"
                                 disabled={busy}
                                 aria-label={`Delete trip to ${destination}`}
-                                onClick={() => remove(`/trips/${trip.id}`)}
+                                onClick={() => remove(trip.id)}
                             >
                                 Delete
                             </button>

@@ -3,7 +3,12 @@ import type { Pool } from "pg";
 import { createSession, findSession, refreshSession } from "../db/sessions";
 import { HttpError } from "../errors";
 
-export const SESSION_COOKIE = "sid";
+const SESSION_COOKIE = "sid";
+
+function sessionToken(req: Request): string | null {
+    const token = req.cookies[SESSION_COOKIE];
+    return typeof token === "string" ? token : null;
+}
 
 export function sessionRouter(pool: Pool, secureCookies: boolean) {
     const router = Router();
@@ -22,8 +27,8 @@ export function sessionRouter(pool: Pool, secureCookies: boolean) {
     }
 
     router.post("/session", async (req, res) => {
-        const token = req.cookies[SESSION_COOKIE];
-        const existing = typeof token === "string" ? await refreshSession(pool, token) : null;
+        const token = sessionToken(req);
+        const existing = token && (await refreshSession(pool, token));
         if (existing) {
             setSessionCookie(res, token, existing.expiresAt);
             res.json({ created: false });
@@ -40,8 +45,8 @@ export function sessionRouter(pool: Pool, secureCookies: boolean) {
 
 export function requireUser(pool: Pool) {
     return async (req: Request, _res: Response, next: NextFunction) => {
-        const token = req.cookies[SESSION_COOKIE];
-        const session = typeof token === "string" ? await findSession(pool, token) : null;
+        const token = sessionToken(req);
+        const session = token && (await findSession(pool, token));
         if (!session) {
             throw new HttpError(401, "UNAUTHENTICATED", "No valid session. Reload the page to start a new one.");
         }

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { LatLng } from "../../server/src/maps/provider";
+import type { Place } from "../../server/src/maps/provider";
+import type { Origin } from "./api";
 import { PlaceSearch } from "./PlaceSearch";
-
-export type Origin = { label: string; location: LatLng };
 
 type Props = { origin: Origin | null; onChange: (origin: Origin) => void };
 
@@ -43,6 +42,11 @@ export function StartingPoint({ origin, onChange }: Props) {
         setStatus("typing");
     }
 
+    function pick(place: Place) {
+        onChange({ label: place.name, location: place.location });
+        setStatus("done");
+    }
+
     useEffect(locate, []);
 
     return (
@@ -58,14 +62,7 @@ export function StartingPoint({ origin, onChange }: Props) {
             {status === "typing" && (
                 <>
                     {problem && <p className="error">{problem}</p>}
-                    <PlaceSearch
-                        label="Enter your starting point"
-                        near={origin?.location}
-                        onPick={(place) => {
-                            onChange({ label: place.name, location: place.location });
-                            setStatus("done");
-                        }}
-                    />
+                    <PlaceSearch label="Enter your starting point" near={origin?.location} onPick={pick} />
                     <button type="button" className="link" onClick={locate}>
                         Use my current location
                     </button>

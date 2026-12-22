@@ -1,20 +1,13 @@
-import type { LatLng } from "../../server/src/maps/provider";
-import { durationText, timeText } from "./format";
+import { deadlineText, timeText } from "./format";
 import { arrivalTime } from "./navigation";
-import type { useDriving } from "./useDriving";
+import type { useCurrentTrip } from "./useCurrentTrip";
 
-export type CurrentTrip = {
-    id: string;
-    stops: { name: string; location: LatLng; minutes?: number }[];
-    path: LatLng[];
-    driveS: number;
-    deadline: string | null;
-};
+type Props = { current: ReturnType<typeof useCurrentTrip>; onEnd: () => void };
 
-type Props = { trip: CurrentTrip; drive: ReturnType<typeof useDriving>; onEnd: () => void };
+export function CurrentTripSection({ current, onEnd }: Props) {
+    const { trip, progress, navigating, arrived, problem } = current;
+    if (!trip) return null;
 
-export function CurrentTripSection({ trip, drive, onEnd }: Props) {
-    const { driving, arrived, progress, problem } = drive;
     const arrival = arrivalTime(trip, progress, new Date());
     const secondsLate = trip.deadline ? (arrival.getTime() - new Date(trip.deadline).getTime()) / 1000 : 0;
 
@@ -26,27 +19,21 @@ export function CurrentTripSection({ trip, drive, onEnd }: Props) {
                     {trip.stops.map((stop, index) => (
                         <li key={index} className={index < progress.nextStop ? "visited" : ""}>
                             {stop.name}
-                            {driving && index === progress.nextStop && <span className="note"> (next)</span>}
+                            {navigating && index === progress.nextStop && <span className="note"> (next)</span>}
                         </li>
                     ))}
                 </ol>
 
-                {arrived ? (
-                    <p className="good">You have arrived.</p>
-                ) : (
+                {arrived && <p className="good">You have arrived.</p>}
+                {!arrived && (
                     <>
                         <p>
                             Arrive around <strong>{timeText(arrival)}</strong>
-                            {!driving && " if you leave now"}
+                            {!navigating && " if you leave now"}
                         </p>
-                        {trip.deadline && secondsLate <= 0 && <p className="good">In time for your {timeText(trip.deadline)} deadline.</p>}
-                        {trip.deadline && secondsLate > 0 && (
-                            <p className="error">
-                                {durationText(secondsLate)} too late for your {timeText(trip.deadline)} deadline.
-                            </p>
-                        )}
-                        <button type="button" onClick={driving ? drive.stop : drive.start}>
-                            {driving ? "Pause navigation" : "Start navigation"}
+                        {trip.deadline && <p className={secondsLate > 0 ? "error" : "good"}>{deadlineText(trip.deadline, secondsLate)}</p>}
+                        <button type="button" onClick={navigating ? current.pauseNavigating : current.startNavigating}>
+                            {navigating ? "Pause navigation" : "Start navigation"}
                         </button>
                     </>
                 )}

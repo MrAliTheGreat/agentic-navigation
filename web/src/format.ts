@@ -13,3 +13,8 @@ export function timeText(time: string | Date) {
     const isToday = date.toDateString() === new Date().toDateString();
     return date.toLocaleString([], { weekday: isToday ? undefined : "short", hour: "numeric", minute: "2-digit" });
 }
+
+export function deadlineText(deadline: string, secondsLate: number) {
+    if (secondsLate <= 0) return `In time for your ${timeText(deadline)} deadline.`;
+    return `${durationText(secondsLate)} too late for your ${timeText(deadline)} deadline.`;
+}

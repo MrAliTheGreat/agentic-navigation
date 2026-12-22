@@ -1,18 +1,8 @@
 import { type KeyboardEvent, type SubmitEvent, useState } from "react";
-import { api, useAction } from "./api";
-import type { CurrentTrip } from "./CurrentTripSection";
+import { type Option, type Origin, type PlanReply, type Proposal, askPlanner, confirmTrip, useAction } from "./api";
 import { PlaceList } from "./PlaceSearch";
-import { type Proposal, ProposalCard } from "./ProposalCard";
-import type { Origin } from "./StartingPoint";
-
-// A real place the server found. The AI knows it by its ref.
-type Option = { ref: string; name: string; address: string | null };
-
-export type PlanReply = { conversationId: string; simulated: boolean } & (
-    | { kind: "clarify"; question: string; options: Option[] }
-    | Proposal
-    | { kind: "fallback" }
-);
+import { ProposalCard } from "./ProposalCard";
+import type { CurrentTrip } from "./useCurrentTrip";
 
 type Props = {
     origin: Origin | null;
@@ -31,13 +21,8 @@ export function PlannerSection({ origin, currentTrip, visitedStops, reply, onRep
     // searchText is what goes into the manual search if the AI fails.
     function ask(message: string, searchText: string) {
         run(async () => {
-            const answer = await api<PlanReply>("POST", "/plan", {
-                message,
-                origin,
-                utcOffsetMin: -new Date().getTimezoneOffset(),
-                conversationId: reply?.conversationId,
-                ...(currentTrip && { tripId: currentTrip.id, visitedStops }),
-            });
+            const change = currentTrip && { tripId: currentTrip.id, visitedStops };
+            const answer = await askPlanner({ message, origin, conversationId: reply?.conversationId, ...change });
             onReply(answer);
             if (answer.kind === "fallback") onFallback(searchText);
             else setText("");
@@ -59,11 +44,10 @@ export function PlannerSection({ origin, currentTrip, visitedStops, reply, onRep
         ask(`${name}, ${address ?? "no address"} (${ref})`, name);
     }
 
-    function confirm({ trip, path, schedule }: Proposal) {
+    function confirm(proposal: Proposal) {
         run(async () => {
-            // The key depends only on the trip, so confirming it twice can't do anything twice.
-            await api("POST", `/trips/${trip.id}/confirm`, undefined, { "Idempotency-Key": `confirm-${trip.id}` });
-            onConfirmed({ id: trip.id, stops: trip.stops, path, driveS: trip.durationS, deadline: schedule.deadline });
+            const { trip } = await confirmTrip(proposal.trip.id);
+            onConfirmed({ ...trip, path: proposal.path });
         });
     }
 
@@ -91,7 +75,9 @@ export function PlannerSection({ origin, currentTrip, visitedStops, reply, onRep
                 />
             )}
             {reply?.kind === "fallback" && (
-                <p className="error">The AI planner isn't available right now. Your text is in the search below, so you can still plan it yourself.</p>
+                <p className="error">
+                    The AI planner isn't available right now. Your text is in the search below, so you can still plan it yourself.
+                </p>
             )}
 
             <form className="chat" onSubmit={send}>

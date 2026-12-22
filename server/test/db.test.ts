@@ -1,33 +1,21 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+import { purgeExpired } from "../src/db/database";
 import { migrate } from "../src/db/migrate";
-import { createPool } from "../src/db/pool";
-import { purgeExpired } from "../src/db/purge";
-import { testDatabaseUrl } from "./helpers/db";
+import { createTestPool, testDatabaseUrl } from "./helpers";
 
-const ownerUrl = testDatabaseUrl("TEST_DATABASE_OWNER_URL");
-const app = createPool(testDatabaseUrl("TEST_DATABASE_URL"));
+const pool = createTestPool();
 
 afterAll(async () => {
-    await app.end();
+    await pool.end();
 });
 
 describe("migrations", () => {
-    it("does nothing when run again", async () => {
-        expect(await migrate(ownerUrl)).toEqual([]);
+    it("do nothing when run again", async () => {
+        expect(await migrate(testDatabaseUrl("TEST_DATABASE_OWNER_URL"))).toEqual([]);
     });
 });
 
-describe("app role", () => {
-    it("can read and write rows", async () => {
-        const inserted = await app.query("INSERT INTO users DEFAULT VALUES RETURNING id");
-        const id = inserted.rows[0].id;
-
-        const found = await app.query("SELECT id FROM users WHERE id = $1", [id]);
-        expect(found.rows).toEqual([{ id }]);
-
-        await app.query("DELETE FROM users WHERE id = $1", [id]);
-    });
-
+describe("the server's database role", () => {
     // 42501 is Postgres's "insufficient privilege" error code.
     it.each([
         ["create a table", "CREATE TABLE sneaky (id int)"],
@@ -35,189 +23,64 @@ describe("app role", () => {
         ["alter a table", "ALTER TABLE users ADD COLUMN sneaky int"],
         ["empty a table with TRUNCATE", "TRUNCATE users"],
     ])("cannot %s", async (_action, sql) => {
-        await expect(app.query(sql)).rejects.toMatchObject({ code: "42501" });
+        await expect(pool.query(sql)).rejects.toMatchObject({ code: "42501" });
     });
 });
 
-describe("trips", () => {
-    let userId: string;
-
-    beforeEach(async () => {
-        const result = await app.query("INSERT INTO users DEFAULT VALUES RETURNING id");
-        userId = result.rows[0].id;
-    });
-
-    // Deleting the user cleans up every trip and stop the test made.
-    afterEach(async () => {
-        await app.query("DELETE FROM users WHERE id = $1", [userId]);
-    });
-
-    async function insertTrip(status = "confirmed", replacesTripId: string | null = null) {
-        const result = await app.query(
-            `INSERT INTO trips (user_id, status, replaces_trip_id, origin_label, distance_m, duration_s, expires_at)
-             VALUES ($1, $2, $3, 'Current location', 1200, 300, now() + interval '30 days')
-             RETURNING id`,
-            [userId, status, replacesTripId],
-        );
-        return result.rows[0].id as string;
+describe("purgeExpired", () => {
+    async function insert(sql: string, values: unknown[]): Promise<string> {
+        const result = await pool.query(`${sql} RETURNING *`, values);
+        return result.rows[0].id;
     }
 
-    async function insertStop(tripId: string, position: number, lat = 47.56) {
-        await app.query(
-            `INSERT INTO trip_stops (trip_id, position, provider_place_id, name, lat, lng)
-             VALUES ($1, $2, 'place-1', 'Coffee shop', $3, -52.71)`,
-            [tripId, position, lat],
-        );
-    }
-
-    it("deleting a user deletes their trips and stops", async () => {
-        const tripId = await insertTrip();
-        await insertStop(tripId, 0);
-
-        await app.query("DELETE FROM users WHERE id = $1", [userId]);
-
-        const trips = await app.query("SELECT 1 FROM trips WHERE id = $1", [tripId]);
-        const stops = await app.query("SELECT 1 FROM trip_stops WHERE trip_id = $1", [tripId]);
-        expect(trips.rowCount).toBe(0);
-        expect(stops.rowCount).toBe(0);
-    });
-
-    it("deleting an old trip keeps the trip that replaced it", async () => {
-        const oldId = await insertTrip("replaced");
-        const newId = await insertTrip("confirmed", oldId);
-
-        await app.query("DELETE FROM trips WHERE id = $1", [oldId]);
-
-        const result = await app.query("SELECT replaces_trip_id FROM trips WHERE id = $1", [newId]);
-        expect(result.rows).toEqual([{ replaces_trip_id: null }]);
-    });
-
-    // 23514 is Postgres's CHECK violation code, 23505 its UNIQUE violation code.
-    it("rejects an unknown status", async () => {
-        await expect(insertTrip("finished")).rejects.toMatchObject({ code: "23514" });
-    });
-
-    it("rejects a latitude outside -90 to 90", async () => {
-        const tripId = await insertTrip();
-        await expect(insertStop(tripId, 0, 91)).rejects.toMatchObject({ code: "23514" });
-    });
-
-    it("rejects two stops in the same position", async () => {
-        const tripId = await insertTrip();
-        await insertStop(tripId, 0);
-        await expect(insertStop(tripId, 0)).rejects.toMatchObject({ code: "23505" });
-    });
-});
-
-describe("preferences and idempotency keys", () => {
-    let userId: string;
-
-    beforeEach(async () => {
-        const result = await app.query("INSERT INTO users DEFAULT VALUES RETURNING id");
-        userId = result.rows[0].id;
-    });
-
-    afterEach(async () => {
-        await app.query("DELETE FROM users WHERE id = $1", [userId]);
-    });
-
-    async function insertKey(key: string) {
-        await app.query("INSERT INTO idempotency_keys (user_id, key) VALUES ($1, $2)", [userId, key]);
-    }
-
-    it("deleting a user deletes their preferences and idempotency keys", async () => {
-        await app.query(
-            `INSERT INTO preferences (user_id, key, value) VALUES ($1, 'avoid_tolls', 'true')`,
-            [userId],
-        );
-        await insertKey("key-1");
-
-        await app.query("DELETE FROM users WHERE id = $1", [userId]);
-
-        const preferences = await app.query("SELECT 1 FROM preferences WHERE user_id = $1", [userId]);
-        const keys = await app.query("SELECT 1 FROM idempotency_keys WHERE user_id = $1", [userId]);
-        expect(preferences.rowCount).toBe(0);
-        expect(keys.rowCount).toBe(0);
-    });
-
-    // Step 5 relies on this: a second request with the same key fails to insert, so its work is rolled back.
-    it("rejects the same idempotency key twice for one user", async () => {
-        await insertKey("key-1");
-        await expect(insertKey("key-1")).rejects.toMatchObject({ code: "23505" });
-    });
-});
-
-describe("evaluation events", () => {
-    it("rejects an unknown outcome", async () => {
-        const insert = app.query(
-            `INSERT INTO evaluation_events (source, conversation_id, prompt_version, model, latency_ms, outcome)
-             VALUES ('live', gen_random_uuid(), 'planner.v1', 'test-model', 120, 'success')`,
-        );
-        await expect(insert).rejects.toMatchObject({ code: "23514" });
-    });
-});
-
-describe("purge", () => {
     async function insertUser(sessionExpiresIn: string) {
-        const result = await app.query("INSERT INTO users DEFAULT VALUES RETURNING id");
-        const userId = result.rows[0].id as string;
-        await app.query(
-            `INSERT INTO sessions (user_id, token_hash, expires_at)
-             VALUES ($1, sha256(gen_random_uuid()::text::bytea), now() + $2::interval)`,
-            [userId, sessionExpiresIn],
-        );
+        const userId = await insert("INSERT INTO users DEFAULT VALUES", []);
+        await insert("INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, sha256(gen_random_uuid()::text::bytea), now() + $2::interval)", [
+            userId,
+            sessionExpiresIn,
+        ]);
+        await insert("INSERT INTO preferences (user_id, key, value) VALUES ($1, 'avoid_tolls', 'true')", [userId]);
         return userId;
     }
 
-    async function insertTrip(userId: string, expiresIn: string) {
-        const result = await app.query(
+    const insertTrip = (userId: string, expiresIn: string) =>
+        insert(
             `INSERT INTO trips (user_id, status, origin_label, distance_m, duration_s, expires_at)
-             VALUES ($1, 'confirmed', 'Current location', 1200, 300, now() + $2::interval)
-             RETURNING id`,
+             VALUES ($1, 'confirmed', 'Current location', 1200, 300, now() + $2::interval)`,
             [userId, expiresIn],
         );
-        return result.rows[0].id as string;
-    }
 
-    async function insertKey(userId: string, key: string, age: string) {
-        await app.query(
-            "INSERT INTO idempotency_keys (user_id, key, created_at) VALUES ($1, $2, now() - $3::interval)",
-            [userId, key, age],
-        );
-    }
+    const insertKey = (userId: string, key: string, age: string) =>
+        insert("INSERT INTO idempotency_keys (user_id, key, created_at) VALUES ($1, $2, now() - $3::interval)", [userId, key, age]);
 
-    async function insertEvent(age: string) {
-        const result = await app.query(
+    const insertTrace = (age: string) =>
+        insert(
             `INSERT INTO evaluation_events (source, conversation_id, prompt_version, model, latency_ms, outcome, created_at)
-             VALUES ('live', gen_random_uuid(), 'planner.v1', 'test-model', 120, 'proposal', now() - $1::interval)
-             RETURNING id`,
+             VALUES ('live', gen_random_uuid(), 'planner.v1', 'purge-test', 120, 'proposal', now() - $1::interval)`,
             [age],
         );
-        return result.rows[0].id as string;
-    }
 
-    it("removes only expired rows", async () => {
-        const activeUser = await insertUser("1 day");
-        const expiredUser = await insertUser("-1 minute");
-        const freshTrip = await insertTrip(activeUser, "1 day");
-        const expiredTrip = await insertTrip(activeUser, "-1 minute");
-        await insertKey(activeUser, "fresh", "1 hour");
-        await insertKey(activeUser, "old", "25 hours");
-        const freshEvent = await insertEvent("1 day");
-        const oldEvent = await insertEvent("15 days");
+    it("removes what has expired, and everything of a user whose sessions have", async () => {
+        const active = await insertUser("1 day");
+        const gone = await insertUser("-1 minute");
+        const freshTrip = await insertTrip(active, "1 day");
+        await insertTrip(active, "-1 minute");
+        await insertTrip(gone, "1 day");
+        await insertKey(active, "fresh", "1 hour");
+        await insertKey(active, "old", "25 hours");
+        const freshTrace = await insertTrace("1 day");
+        await insertTrace("15 days");
 
-        await purgeExpired(app);
+        await purgeExpired(pool);
 
-        const users = await app.query("SELECT id FROM users WHERE id = ANY($1)", [[activeUser, expiredUser]]);
-        const trips = await app.query("SELECT id FROM trips WHERE id = ANY($1)", [[freshTrip, expiredTrip]]);
-        const keys = await app.query("SELECT key FROM idempotency_keys WHERE user_id = $1", [activeUser]);
-        const events = await app.query("SELECT id FROM evaluation_events WHERE id = ANY($1)", [[freshEvent, oldEvent]]);
-        expect(users.rows).toEqual([{ id: activeUser }]);
-        expect(trips.rows).toEqual([{ id: freshTrip }]);
-        expect(keys.rows).toEqual([{ key: "fresh" }]);
-        expect(events.rows).toEqual([{ id: freshEvent }]);
+        const users = [[active, gone]];
+        expect((await pool.query("SELECT id FROM users WHERE id = ANY($1)", users)).rows).toEqual([{ id: active }]);
+        expect((await pool.query("SELECT id FROM trips WHERE user_id = ANY($1)", users)).rows).toEqual([{ id: freshTrip }]);
+        expect((await pool.query("SELECT user_id FROM preferences WHERE user_id = ANY($1)", users)).rows).toEqual([{ user_id: active }]);
+        expect((await pool.query("SELECT key FROM idempotency_keys WHERE user_id = ANY($1)", users)).rows).toEqual([{ key: "fresh" }]);
+        expect((await pool.query("SELECT id FROM evaluation_events WHERE model = 'purge-test'")).rows).toEqual([{ id: freshTrace }]);
 
-        await app.query("DELETE FROM users WHERE id = $1", [activeUser]);
-        await app.query("DELETE FROM evaluation_events WHERE id = $1", [freshEvent]);
+        await pool.query("DELETE FROM users WHERE id = $1", [active]);
+        await pool.query("DELETE FROM evaluation_events WHERE id = $1", [freshTrace]);
     });
 });

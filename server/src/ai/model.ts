@@ -1,5 +1,5 @@
 export type ToolCall = { id?: string; name: string; args: unknown };
-export type ToolResult = { id?: string; name: string; result: unknown };
+type ToolResult = { id?: string; name: string; result: unknown };
 
 export type ModelMessage =
     | { role: "user"; text: string }

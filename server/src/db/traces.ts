@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import type { Trace } from "../ai/planner";
 
 // Replaced from top to bottom. Names can't be recognized this way, which is one reason traces hold no user id.
 const PERSONAL_DATA: [RegExp, string][] = [
@@ -13,28 +14,14 @@ export function redact(text: string) {
     return PERSONAL_DATA.reduce((result, [pattern, label]) => result.replace(pattern, label), text);
 }
 
-export type NewTrace = {
-    conversationId: string;
-    promptVersion: string;
-    model: string;
-    outcome: "clarify" | "proposal" | "fallback";
-    toolCalls: { name: string; outcome: string }[];
-    latencyMs: number;
-    tokensIn: number;
-    tokensOut: number;
-    costUsd: number;
-    message: string;
-    fallbackReason?: string;
-};
-
-export async function saveTrace(pool: Pool, trace: NewTrace) {
-    const payload = { message: redact(trace.message), fallbackReason: trace.fallbackReason };
+export async function saveTrace(pool: Pool, conversationId: string, message: string, trace: Trace) {
+    const payload = { message: redact(message), fallbackReason: trace.fallbackReason };
     await pool.query(
         `INSERT INTO evaluation_events
              (source, conversation_id, prompt_version, model, outcome, tool_calls, latency_ms, tokens_in, tokens_out, cost_usd, redacted_payload)
          VALUES ('live', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
-            trace.conversationId,
+            conversationId,
             trace.promptVersion,
             trace.model,
             trace.outcome,

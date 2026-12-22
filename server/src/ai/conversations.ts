@@ -7,37 +7,34 @@ const KEEP_MS = 30 * 60 * 1000;
 // minutes is set for the stops of a trip the user is already on.
 export type KnownPlace = Place & { minutes?: number };
 
-export type FoundRoute = { origin: LatLng; stops: KnownPlace[]; route: Route };
+type KnownRoute = { origin: LatLng; stops: KnownPlace[]; route: Route };
 
 export type Conversation = {
     id: string;
     userId: string;
     messages: ModelMessage[];
-    places: KnownPlace[];
-    routes: FoundRoute[];
+    placesByRef: Map<string, KnownPlace>;
+    routesByRef: Map<string, KnownRoute>;
     lastUsedAt: number;
 };
 
 export function newConversation(userId: string): Conversation {
-    return { id: randomUUID(), userId, messages: [], places: [], routes: [], lastUsedAt: Date.now() };
+    return { id: randomUUID(), userId, messages: [], placesByRef: new Map(), routesByRef: new Map(), lastUsedAt: Date.now() };
 }
 
-export function addPlace({ places }: Conversation, place: KnownPlace) {
-    let index = places.findIndex((known) => known.id === place.id);
-    if (index === -1) index = places.push(place) - 1;
-    return `place:p${index + 1}`;
+export function addPlace({ placesByRef }: Conversation, place: KnownPlace) {
+    for (const [ref, known] of placesByRef) {
+        if (known.id === place.id) return ref;
+    }
+    const ref = `place:p${placesByRef.size + 1}`;
+    placesByRef.set(ref, place);
+    return ref;
 }
 
-export function addRoute({ routes }: Conversation, route: FoundRoute) {
-    return `route:r${routes.push(route)}`;
-}
-
-export function findPlace({ places }: Conversation, ref: string) {
-    return places.find((_, index) => ref === `place:p${index + 1}`);
-}
-
-export function findRoute({ routes }: Conversation, ref: string) {
-    return routes.find((_, index) => ref === `route:r${index + 1}`);
+export function addRoute({ routesByRef }: Conversation, route: KnownRoute) {
+    const ref = `route:r${routesByRef.size + 1}`;
+    routesByRef.set(ref, route);
+    return ref;
 }
 
 export function createConversationStore() {
@@ -49,19 +46,17 @@ export function createConversationStore() {
         }
     }
 
-    return {
-        start(userId: string) {
-            dropExpired();
-            const conversation = newConversation(userId);
-            conversations.set(conversation.id, conversation);
-            return conversation;
-        },
-        find(id: string, userId: string) {
-            dropExpired();
-            const conversation = conversations.get(id);
-            if (conversation?.userId !== userId) return null;
-            conversation.lastUsedAt = Date.now();
-            return conversation;
-        },
-    };
+    function findOrStart(id: string | undefined, userId: string) {
+        dropExpired();
+        const found = id ? conversations.get(id) : undefined;
+        if (found?.userId === userId) {
+            found.lastUsedAt = Date.now();
+            return found;
+        }
+        const started = newConversation(userId);
+        conversations.set(started.id, started);
+        return started;
+    }
+
+    return { findOrStart };
 }
