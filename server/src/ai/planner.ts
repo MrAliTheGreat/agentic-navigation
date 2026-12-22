@@ -33,6 +33,7 @@ export type PlanRequest = {
     utcOffsetMin: number;
     conversation: Conversation;
     currentTrip?: { stops: Stop[]; deadline: Date | null };
+    now?: Date;
 };
 
 export type PlannerReply =
@@ -42,12 +43,12 @@ export type PlannerReply =
 
 // A trip to change is added as data, with refs the model can use. It isn't part of the instructions,
 // because place names come from outside.
-function userText({ message, currentTrip, conversation, utcOffsetMin }: PlanRequest) {
+function userText({ message, currentTrip, conversation, utcOffsetMin }: PlanRequest, now: Date) {
     if (!currentTrip) return message;
     const { stops, deadline } = currentTrip;
     const trip = {
         stops_in_order: stops.map((stop) => ({ ref: addPlace(conversation, stop), name: stop.name, minutes: stop.minutes })),
-        arrive_by: deadline && deadline > new Date() ? clockTime(deadline, utcOffsetMin) : "no deadline",
+        arrive_by: deadline && deadline > now ? clockTime(deadline, utcOffsetMin) : "no deadline",
     };
     return `${message}\n\nMy current trip: ${JSON.stringify(trip)}`;
 }
@@ -82,10 +83,10 @@ export async function planTrip(request: PlanRequest, model: ModelAdapter, maps: 
 
 // Lets the model call tools, step by step, until it asks the user something or proposes a trip.
 async function findReply(request: PlanRequest, model: ModelAdapter, maps: MapsProvider, trace: Trace): Promise<PlannerReply> {
-    const { origin, utcOffsetMin, conversation, currentTrip } = request;
+    const { origin, utcOffsetMin, conversation, currentTrip, now = new Date() } = request;
     const system = systemPrompt({ hasOrigin: origin !== null, changesTrip: currentTrip !== undefined });
     const stopAt = Date.now() + TOTAL_LIMIT_MS;
-    conversation.messages.push({ role: "user", text: userText(request) });
+    conversation.messages.push({ role: "user", text: userText(request, now) });
 
     for (let step = 1; step <= MAX_STEPS && Date.now() < stopAt; step++) {
         const timeoutMs = Math.min(MODEL_LIMIT_MS, stopAt - Date.now());
@@ -110,7 +111,7 @@ async function findReply(request: PlanRequest, model: ModelAdapter, maps: MapsPr
             }
             if (outcome.kind === "save") {
                 const { trip, unverified } = outcome;
-                const schedule = await scheduleTrip(trip, maps, new Date(), utcOffsetMin);
+                const schedule = await scheduleTrip(trip, maps, now, utcOffsetMin);
                 return { kind: "proposal", trip, schedule, unverified };
             }
         }

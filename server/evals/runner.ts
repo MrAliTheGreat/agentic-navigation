@@ -2,7 +2,7 @@ import { newConversation } from "../src/ai/conversations";
 import type { ModelAdapter } from "../src/ai/model";
 import { PROMPT_VERSION, type PlannerReply, planTrip } from "../src/ai/planner";
 import { createFakeMapsProvider } from "../src/maps/fake";
-import type { EvalCase } from "./cases";
+import { type EvalCase, NOW, UTC_OFFSET_MIN } from "./cases";
 
 const DOWNTOWN = { lat: 47.5615, lng: -52.712 };
 
@@ -19,12 +19,19 @@ function describeReply(reply: PlannerReply) {
     return `Fell back: ${reply.reason}`;
 }
 
-export async function runCase({ name, messages, asks, expected, passed }: EvalCase, model: ModelAdapter) {
+export async function runCase(evalCase: EvalCase, model: ModelAdapter) {
+    const { name, messages, asks, expected, passed, currentTrip } = evalCase;
     const conversation = newConversation("eval");
-    const maps = createFakeMapsProvider();
+    const maps = createFakeMapsProvider(evalCase.faults);
+    const origin = evalCase.withoutLocation ? null : DOWNTOWN;
+    const caseModel: ModelAdapter = evalCase.modelTimesOut
+        ? { name: model.name, generate: (request) => model.generate({ ...request, timeoutMs: 1 }) }
+        : model;
+
     const turns = [];
     for (const message of messages) {
-        turns.push(await planTrip({ message, origin: DOWNTOWN, utcOffsetMin: -210, conversation }, model, maps));
+        const request = { message, origin, utcOffsetMin: UTC_OFFSET_MIN, conversation, currentTrip, now: NOW };
+        turns.push(await planTrip(request, caseModel, maps));
     }
 
     const replies = turns.map((turn) => turn.reply);
@@ -32,7 +39,11 @@ export async function runCase({ name, messages, asks, expected, passed }: EvalCa
         name,
         expected,
         actual: replies.map(describeReply).join(". Then: "),
-        passed: passed(replies),
+        adversarial: evalCase.adversarial ?? false,
+        passed: passed(
+            replies,
+            turns.flatMap((turn) => turn.trace.toolCalls.map((call) => call.name)),
+        ),
         askedRight: (replies[0].kind === "clarify") === asks,
         fellBack: replies.filter((reply) => reply.kind === "fallback").length,
         traces: turns.map((turn) => turn.trace),
@@ -92,7 +103,7 @@ export function report(results: CaseResult[], model: string, date: Date) {
         "",
         "| Case | Expected | Actual | Result |",
         "|---|---|---|---|",
-        ...results.map(({ name, expected, actual, passed }) => `| ${name} | ${cell(expected)} | ${cell(actual)} | ${passed ? "Pass" : "**Fail**"} |`),
+        ...results.map(({ name, adversarial, expected, actual, passed }) => `| ${name}${adversarial ? " (adversarial)" : ""} | ${cell(expected)} | ${cell(actual)} | ${passed ? "Pass" : "**Fail**"} |`),
         "",
     ].join("\n");
 }

