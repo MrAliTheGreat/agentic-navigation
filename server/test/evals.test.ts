@@ -63,8 +63,8 @@ describe("eval cases", () => {
     it("can break the maps, hide the location, and give the model 1 ms", async () => {
         const outage = await run("Places outage", [[mall], [ask()]]);
         expect(outage.traces[0].toolCalls[0].outcome).toBe("failed");
-        const denied = await run("Location denied", [[route(1)], [ask()]]);
-        expect(denied.traces[0].toolCalls[0].outcome).toBe("failed");
+        const denied = await run("Location denied", [[mall], [route(1)]]);
+        expect(denied.traces[0].toolCalls[1].outcome).toBe("clarify");
 
         const slow = createScriptedModel([[mall]]);
         await runCase(CASES.find((evalCase) => evalCase.modelTimesOut)!, slow.model);

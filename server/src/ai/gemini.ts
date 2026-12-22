@@ -2,10 +2,12 @@ import { type Content, FunctionCallingConfigMode, type GenerateContentResponse, 
 import type { ModelAdapter, ModelMessage } from "./model";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+// export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 
 const USD_PER_MILLION_TOKENS: Record<string, { input: number; output: number }> = {
-    "gemini-3.5-flash-lite": { input: 0.3, output: 2.5 },
-    "gemini-3.1-flash-lite": { input: 0.25, output: 1.5 },
+    "gemini-3.8-flash":      { input: 0.75, output: 3.75 },
+    "gemini-3.5-flash-lite": { input: 0.30, output: 2.50 },
+    "gemini-3.1-flash-lite": { input: 0.25, output: 1.50 },
 };
 
 type GeminiOptions = {

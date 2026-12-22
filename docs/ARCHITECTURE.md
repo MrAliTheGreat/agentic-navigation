@@ -37,6 +37,8 @@ The AI decides what to do next. Normal code does everything that must be correct
 7. **Save:** it becomes the user's trip in PostgreSQL. A trace of each AI request is saved too.
 8. **Drive:** [live navigation](#live-navigation) follows the route in the browser.
 
+**If the starting point is unknown**, the user is asked to pick it from real places, and planning continues by itself. The server asks for it even if the AI doesn't.
+
 **If anything fails**, the user gets manual planning, with their text already in the search box.
 
 | Limit | Value |

@@ -3,6 +3,10 @@ import type { LatLng, Place, Route } from "../../server/src/maps/provider";
 
 export type Origin = { label: string; location: LatLng };
 
+export function startingAt({ name, location }: Place): Origin {
+    return { label: name, location };
+}
+
 export type Trip = {
     id: string;
     status: "proposed" | "confirmed" | "replaced";

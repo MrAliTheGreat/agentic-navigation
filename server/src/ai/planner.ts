@@ -97,6 +97,7 @@ function endsTurn(outcome: ToolOutcome): outcome is Question | Proposal {
 
 function resultForModel(outcome: ToolOutcome) {
     if (outcome.kind === "ok") return outcome.result;
-    if (endsTurn(outcome)) return { status: "shown to the user" };
+    if (outcome.kind === "clarify") return { status: "shown to the user", question: outcome.question };
+    if (outcome.kind === "proposal") return { status: "shown to the user" };
     return { error: outcome.message };
 }

@@ -213,14 +213,14 @@ describe("tools", () => {
         });
     });
 
-    it("says the starting point is missing instead of guessing one", async () => {
+    it("asks for a missing starting point instead of guessing one", async () => {
         const context = newContext({}, null);
         const mall = await find(context, "Avalon Mall");
         for (const [name, args] of [
             ["search_nearby_places", { query: "gas" }],
             ["compute_route", { stop_refs: [mall], keep_order: false }],
         ] as const) {
-            expect(await run(context, name, args)).toMatchObject({ kind: "failed", message: expect.stringContaining("starting point") });
+            expect(await run(context, name, args)).toEqual({ kind: "clarify", question: "Where are you starting from?", options: [] });
         }
     });
 });

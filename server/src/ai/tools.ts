@@ -49,10 +49,7 @@ function requireRoute({ conversation, origin }: ToolContext, ref: string) {
     return route;
 }
 
-function requireOrigin({ origin }: ToolContext) {
-    if (!origin) throw new ToolError("failed", "The starting point is unknown. Use ask_user to ask where the user is starting from.");
-    return origin;
-}
+const ASK_FOR_START: Question = { kind: "clarify", question: "Where are you starting from?", options: [] };
 
 function showPlaces({ conversation }: ToolContext, places: Place[]): ToolOutcome {
     const shown = places.map((place) => ({
@@ -130,7 +127,8 @@ const TOOLS: Record<string, Tool<any>> = {
         description: "Find places of a kind, such as a gas station, near the starting point or near near_place_ref.",
         args: z.strictObject({ query: Query, type: PlaceType.optional(), near_place_ref: Ref.optional() }),
         run: async ({ query, type, near_place_ref }, context) => {
-            const near = near_place_ref ? requirePlace(context, near_place_ref).location : requireOrigin(context);
+            const near = near_place_ref ? requirePlace(context, near_place_ref).location : context.origin;
+            if (!near) return ASK_FOR_START;
             const places = await context.maps.searchPlaces({ text: query, type, near });
             return showPlaces(context, places);
         },
@@ -141,7 +139,8 @@ const TOOLS: Record<string, Tool<any>> = {
             "Compute the driving route from the starting point through the stops. The last stop is the destination. Set keep_order to true only if the user asked for a certain order.",
         args: z.strictObject({ stop_refs: z.array(Ref).min(1).max(11), keep_order: z.boolean() }),
         run: async ({ stop_refs, keep_order }, context) => {
-            const origin = requireOrigin(context);
+            const { origin } = context;
+            if (!origin) return ASK_FOR_START;
             const places = stop_refs.map((ref) => requirePlace(context, ref));
             const onTheWay = places.slice(0, -1);
             const destination = places[places.length - 1];

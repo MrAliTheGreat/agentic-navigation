@@ -55,6 +55,7 @@ export function App() {
                 <CurrentTripSection current={current} onEnd={endTrip} />
                 <PlannerSection
                     origin={origin}
+                    onOriginChange={setOrigin}
                     currentTrip={current.arrived ? null : current.trip}
                     visitedStops={current.progress.nextStop}
                     reply={reply}

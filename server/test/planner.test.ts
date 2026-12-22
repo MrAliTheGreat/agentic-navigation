@@ -114,6 +114,20 @@ describe("planTrip", () => {
         expect(reply.trip.stops.map((stop: any) => stop.name)).toEqual(["Avalon Mall"]);
     });
 
+    it("asks for a missing starting point right away, then plans in the same conversation", async () => {
+        const { model, requests } = createScriptedModel([[findMall], [route("place:p1")], [route("place:p1")], [save()]]);
+        const conversation = newConversation("alice");
+        const plan = async (message: string, origin: typeof downtown | null) =>
+            (await planTrip({ message, origin, utcOffsetMin: -210, conversation }, model, createFakeMapsProvider())).reply;
+
+        const question = "Where are you starting from?";
+        expect(await plan("Take me to the Avalon Mall", null)).toEqual({ kind: "clarify", question, options: [] });
+        expect(requests).toHaveLength(2);
+
+        expect((await plan("My starting point is set now.", downtown)).kind).toBe("proposal");
+        expect(requests[2].messages.at(-2)).toMatchObject({ results: [{ result: { status: "shown to the user", question } }] });
+    });
+
     it("falls back after 8 steps, or when the model asks for too much at once", async () => {
         const endless = setUp(Array(20).fill([findMall]));
         expect(await endless.plan("Avalon Mall")).toMatchObject({ kind: "fallback" });

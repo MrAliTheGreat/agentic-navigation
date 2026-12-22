@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Place } from "../../server/src/maps/provider";
-import type { Origin } from "./api";
+import { type Origin, startingAt } from "./api";
 import { PlaceSearch } from "./PlaceSearch";
 
 type Props = { origin: Origin | null; onChange: (origin: Origin) => void };
@@ -25,7 +24,6 @@ export function StartingPoint({ origin, onChange }: Props) {
                 if (!waiting.current) return;
                 waiting.current = false;
                 onChange({ label: "Current location", location: { lat: coords.latitude, lng: coords.longitude } });
-                setStatus("done");
             },
             (error) => {
                 if (!waiting.current) return;
@@ -42,12 +40,14 @@ export function StartingPoint({ origin, onChange }: Props) {
         setStatus("typing");
     }
 
-    function pick(place: Place) {
-        onChange({ label: place.name, location: place.location });
-        setStatus("done");
-    }
-
     useEffect(locate, []);
+
+    // The starting point can also be set while planning with AI.
+    useEffect(() => {
+        if (!origin) return;
+        waiting.current = false;
+        setStatus("done");
+    }, [origin]);
 
     return (
         <section>
@@ -62,7 +62,7 @@ export function StartingPoint({ origin, onChange }: Props) {
             {status === "typing" && (
                 <>
                     {problem && <p className="error">{problem}</p>}
-                    <PlaceSearch label="Enter your starting point" near={origin?.location} onPick={pick} />
+                    <PlaceSearch label="Enter your starting point" near={origin?.location} onPick={(place) => onChange(startingAt(place))} />
                     <button type="button" className="link" onClick={locate}>
                         Use my current location
                     </button>
