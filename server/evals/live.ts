@@ -1,7 +1,9 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { createGeminiModel } from "../src/ai/gemini";
 import { loadDotEnv } from "../src/config";
 import { CASES } from "./cases";
-import { runCase } from "./runner";
+import { type CaseResult, measure, report, runCase } from "./runner";
 
 loadDotEnv();
 const projectId = process.env.GOOGLE_CLOUD_PROJECT;
@@ -11,12 +13,15 @@ if (!projectId) {
 }
 
 const model = createGeminiModel({ projectId });
-let passedCount = 0;
-let costUsd = 0;
+const results: CaseResult[] = [];
 for (const evalCase of CASES) {
     const result = await runCase(evalCase, model);
-    if (result.passed) passedCount++;
-    for (const trace of result.traces) costUsd += trace.costUsd;
-    console.log(`${result.passed ? "PASS" : "FAIL"}  ${result.name}\n      Expected: ${result.expected}\n      Actual:   ${result.actual}\n`);
+    results.push(result);
+    console.log(`${result.passed ? "PASS" : "FAIL"}  ${result.name}: ${result.actual}`);
 }
-console.log(`${passedCount} of ${CASES.length} passed with ${model.name}, for $${costUsd.toFixed(4)}`);
+
+const reportsDir = path.join(import.meta.dirname, "reports");
+mkdirSync(reportsDir, { recursive: true });
+writeFileSync(path.join(reportsDir, "latest.md"), report(results, model.name, new Date()));
+const { passed, cases, costUsd } = measure(results);
+console.log(`\n${passed} of ${cases} passed with ${model.name}, for $${costUsd.toFixed(4)}. Report: server/evals/reports/latest.md`);

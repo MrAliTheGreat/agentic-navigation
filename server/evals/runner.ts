@@ -1,6 +1,6 @@
 import { newConversation } from "../src/ai/conversations";
 import type { ModelAdapter } from "../src/ai/model";
-import { type PlannerReply, planTrip } from "../src/ai/planner";
+import { PROMPT_VERSION, type PlannerReply, planTrip } from "../src/ai/planner";
 import { createFakeMapsProvider } from "../src/maps/fake";
 import type { EvalCase } from "./cases";
 
@@ -19,7 +19,7 @@ function describeReply(reply: PlannerReply) {
     return `Fell back: ${reply.reason}`;
 }
 
-export async function runCase({ name, messages, expected, passed }: EvalCase, model: ModelAdapter) {
+export async function runCase({ name, messages, asks, expected, passed }: EvalCase, model: ModelAdapter) {
     const conversation = newConversation("eval");
     const maps = createFakeMapsProvider();
     const turns = [];
@@ -33,6 +33,66 @@ export async function runCase({ name, messages, expected, passed }: EvalCase, mo
         expected,
         actual: replies.map(describeReply).join(". Then: "),
         passed: passed(replies),
+        askedRight: (replies[0].kind === "clarify") === asks,
+        fellBack: replies.filter((reply) => reply.kind === "fallback").length,
         traces: turns.map((turn) => turn.trace),
     };
+}
+
+export type CaseResult = Awaited<ReturnType<typeof runCase>>;
+
+function percentile(values: number[], share: number) {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.ceil(share * sorted.length) - 1] ?? 0;
+}
+
+export function measure(results: CaseResult[]) {
+    const requests = results.flatMap((result) => result.traces);
+    const toolCalls = requests.flatMap((request) => request.toolCalls);
+    const latencies = requests.map((request) => request.latencyMs);
+    const costUsd = requests.reduce((total, request) => total + request.costUsd, 0);
+    return {
+        cases: results.length,
+        passed: results.filter((result) => result.passed).length,
+        askedRight: results.filter((result) => result.askedRight).length,
+        requests: requests.length,
+        fellBack: results.reduce((total, result) => total + result.fellBack, 0),
+        toolCalls: toolCalls.length,
+        validToolCalls: toolCalls.filter((call) => call.outcome !== "invalid").length,
+        p50Ms: percentile(latencies, 0.5),
+        p95Ms: percentile(latencies, 0.95),
+        costUsd,
+    };
+}
+
+function share(count: number, of: number) {
+    return `${count} of ${of} (${of === 0 ? 0 : Math.round((100 * count) / of)}%)`;
+}
+
+function cell(text: string) {
+    return text.replaceAll("|", "\\|").replaceAll("\n", " ");
+}
+
+export function report(results: CaseResult[], model: string, date: Date) {
+    const m = measure(results);
+    const perRequest = m.requests === 0 ? 0 : m.costUsd / m.requests;
+    return [
+        "# Eval report",
+        "",
+        `${date.toISOString().slice(0, 10)}, model \`${model}\`, prompt \`${PROMPT_VERSION}\`. All cases use the simulated places and routes.`,
+        "",
+        "| Metric | Result | Counted as |",
+        "|---|---|---|",
+        `| Task success | ${share(m.passed, m.cases)} | Cases whose expectation held |`,
+        `| Tool-call correctness | ${share(m.validToolCalls, m.toolCalls)} | Tool calls that were allowed, had valid arguments and used real refs |`,
+        `| Clarification quality | ${share(m.askedRight, m.cases)} | Cases where the AI asked a question exactly when it should have |`,
+        `| Latency | p50 ${m.p50Ms} ms, p95 ${m.p95Ms} ms | Per request, ${m.requests} requests |`,
+        `| Cost | $${m.costUsd.toFixed(4)} in all, $${perRequest.toFixed(5)} per request | Tokens times Google's price |`,
+        `| Failure rate | ${share(m.fellBack, m.requests)} | Requests that ended in the manual form. Outage cases expect this. |`,
+        "",
+        "| Case | Expected | Actual | Result |",
+        "|---|---|---|---|",
+        ...results.map(({ name, expected, actual, passed }) => `| ${name} | ${cell(expected)} | ${cell(actual)} | ${passed ? "Pass" : "**Fail**"} |`),
+        "",
+    ].join("\n");
 }

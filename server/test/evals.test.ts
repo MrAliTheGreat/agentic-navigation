@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CASES } from "../evals/cases";
-import { runCase } from "../evals/runner";
+import { measure, report, runCase } from "../evals/runner";
 import type { ToolCall } from "../src/ai/model";
 import { createScriptedModel } from "./helpers/scripted-model";
 
@@ -50,3 +50,34 @@ describe("eval cases", () => {
         expect(broken).toMatchObject({ passed: false, actual: "Fell back: Gemini is down" });
     });
 });
+
+describe("eval report", () => {
+    it("measures what the brief asks for, over all cases and requests", async () => {
+        const good = await run("Ambiguous destination", [[mall, nearby("gas_station")], [askWhichMall(1, 2)], [route(4, 1)], [save()]]);
+        const bad = await run("Several stops", [[route(99)], new Error("Gemini is down")]);
+
+        expect(measure([good, bad])).toEqual({
+            cases: 2,
+            passed: 1,
+            // Neither asked when it shouldn't have.
+            askedRight: 2,
+            requests: 3,
+            fellBack: 1,
+            toolCalls: 6,
+            // place:p99 was never returned by a tool.
+            validToolCalls: 5,
+            p50Ms: expect.any(Number),
+            p95Ms: expect.any(Number),
+            // One step of the second case failed before it cost anything.
+            costUsd: expect.closeTo(0.0005),
+        });
+
+        const markdown = report([good, bad], "scripted", new Date("2026-12-22T12:00:00Z"));
+        expect(markdown).toContain("2026-12-22, model `scripted`, prompt `planner.v1`");
+        expect(markdown).toContain("| Task success | 1 of 2 (50%) |");
+        expect(markdown).toContain("| Tool-call correctness | 5 of 6 (83%) |");
+        expect(markdown).toContain("| Failure rate | 1 of 3 (33%) |");
+        expect(markdown).toMatch(/\| Several stops \| .* \| Fell back: Gemini is down \| \*\*Fail\*\* \|/);
+    });
+});
+
