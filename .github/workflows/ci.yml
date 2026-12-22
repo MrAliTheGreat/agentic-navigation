@@ -17,7 +17,7 @@ jobs:
             TEST_DATABASE_OWNER_URL: postgres://hariat_owner:ownerpw@localhost:5432/hariat_test
             TEST_DATABASE_URL: postgres://hariat_app:apppw@localhost:5432/hariat_test
         steps:
-            - uses: actions/checkout@v5
+            - uses: actions/checkout@v6
             - uses: actions/setup-node@v5
               with:
                   node-version: 26
