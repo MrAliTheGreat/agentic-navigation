@@ -1,0 +1,29 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+    test:
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:18
+                env:
+                    POSTGRES_PASSWORD: postgres
+                ports: ["5432:5432"]
+                options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        env:
+            PGPASSWORD: postgres
+            TEST_DATABASE_OWNER_URL: postgres://hariat_owner:ownerpw@localhost:5432/hariat_test
+            TEST_DATABASE_URL: postgres://hariat_app:apppw@localhost:5432/hariat_test
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 26
+                  cache: npm
+            - run: npm ci
+            - name: Create the database roles
+              run: psql -h localhost -U postgres -v owner_password=ownerpw -v app_password=apppw -f server/src/db/roles.sql
+            - run: npm run typecheck
+            - run: npm test
