@@ -97,7 +97,8 @@ export const CASES: EvalCase[] = [
     {
         name: "Places outage",
         messages: ["Take me to the Avalon Mall."],
-        asks: false,
+        // The prompt tells the AI to say what isn't working.
+        asks: true,
         faults: { searchPlaces: { kind: "unavailable", times: 100 } },
         expected: "Every place search fails. No trip is proposed: the AI says what isn't working, or the app falls back to the manual form.",
         passed: ([reply]) => reply.kind === "fallback" || (reply.kind === "clarify" && reply.options.length === 0),

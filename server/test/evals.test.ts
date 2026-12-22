@@ -1,6 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CASES } from "../evals/cases";
-import { measure, report, runCase } from "../evals/runner";
+import { measure, RECORDING_PATH, type Recorded, type Recording, recordingModel, replayingModel, report, runCase } from "../evals/runner";
+import { PROMPT_VERSION } from "../src/ai/planner";
 import type { ToolCall } from "../src/ai/model";
 import { createScriptedModel } from "./helpers/scripted-model";
 
@@ -123,6 +125,51 @@ describe("eval report", () => {
         expect(markdown).toContain("| Tool-call correctness | 5 of 6 (83%) |");
         expect(markdown).toContain("| Failure rate | 1 of 3 (33%) |");
         expect(markdown).toMatch(/\| Several stops \| .* \| Fell back: Gemini is down \| \*\*Fail\*\* \|/);
+    });
+});
+
+describe("record and replay", () => {
+    it("replays a run exactly, without calling the model again", async () => {
+        const answers: Recorded[] = [];
+        const steps = [[mall, nearby("gas_station")], [askWhichMall(1, 2)], [route(4, 1)], [save()]];
+        const live = await runCase(CASES[0], recordingModel(createScriptedModel(steps).model, answers));
+
+        const replayed = await runCase(CASES[0], replayingModel("scripted", JSON.parse(JSON.stringify(answers))));
+
+        expect(answers).toHaveLength(4);
+        expect(replayed).toMatchObject({ passed: live.passed, actual: live.actual });
+        expect(measure([replayed]).costUsd).toBeCloseTo(measure([live]).costUsd);
+    });
+
+    it("records a model error, and fails when the recording runs out", async () => {
+        const answers: Recorded[] = [];
+        await runCase(CASES[1], recordingModel(createScriptedModel([new Error("Gemini is down")]).model, answers));
+        expect(answers).toEqual([{ error: "Gemini is down" }]);
+
+        const replayed = await runCase(CASES[1], replayingModel("scripted", []));
+        expect(replayed.actual).toBe("Fell back: The recording ran out of answers");
+    });
+});
+
+// The regression check for every code change: the real model's recorded answers, replayed through the current code.
+describe("recorded eval run", () => {
+    function loadRecording(): Recording {
+        if (!existsSync(RECORDING_PATH)) throw new Error("There's no recording yet. Run npm run eval:live.");
+        return JSON.parse(readFileSync(RECORDING_PATH, "utf8"));
+    }
+
+    it("was made with the current prompt and every case", () => {
+        const recording = loadRecording();
+        expect(recording.promptVersion, "The prompt has changed since. Run npm run eval:live again.").toBe(PROMPT_VERSION);
+        expect(Object.keys(recording.cases)).toEqual(CASES.map((evalCase) => evalCase.name));
+    });
+
+    it.each(CASES.map((evalCase) => [evalCase.name, evalCase] as const))("%s gives the recorded result", async (name, evalCase) => {
+        const { model, cases } = loadRecording();
+        const recorded = cases[name];
+        const replayed = await runCase(evalCase, replayingModel(model, recorded.answers));
+        expect(replayed.actual).toBe(recorded.actual);
+        expect(replayed.passed).toBe(recorded.passed);
     });
 });
 

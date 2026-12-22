@@ -1,10 +1,50 @@
 import { newConversation } from "../src/ai/conversations";
-import type { ModelAdapter } from "../src/ai/model";
+import path from "node:path";
+import type { ModelAdapter, ModelResponse, ToolCall } from "../src/ai/model";
 import { PROMPT_VERSION, type PlannerReply, planTrip } from "../src/ai/planner";
 import { createFakeMapsProvider } from "../src/maps/fake";
 import { type EvalCase, NOW, UTC_OFFSET_MIN } from "./cases";
 
 const DOWNTOWN = { lat: 47.5615, lng: -52.712 };
+
+export const RECORDING_PATH = path.join(import.meta.dirname, "recording.json");
+
+export type Recorded = { toolCalls: ToolCall[]; usage: ModelResponse["usage"] } | { error: string };
+
+export type Recording = {
+    model: string;
+    promptVersion: string;
+    cases: Record<string, { answers: Recorded[]; passed: boolean; actual: string }>;
+};
+
+export function recordingModel(model: ModelAdapter, answers: Recorded[]): ModelAdapter {
+    return {
+        name: model.name,
+        async generate(request) {
+            try {
+                const response = await model.generate(request);
+                answers.push({ toolCalls: response.toolCalls, usage: response.usage });
+                return response;
+            } catch (err) {
+                answers.push({ error: (err as Error).message });
+                throw err;
+            }
+        },
+    };
+}
+
+export function replayingModel(name: string, answers: Recorded[]): ModelAdapter {
+    let next = 0;
+    return {
+        name,
+        async generate() {
+            const answer = answers[next++];
+            if (!answer) throw new Error("The recording ran out of answers");
+            if ("error" in answer) throw new Error(answer.error);
+            return { toolCalls: answer.toolCalls, raw: answer.toolCalls, usage: answer.usage };
+        },
+    };
+}
 
 function describeReply(reply: PlannerReply) {
     if (reply.kind === "clarify") {
@@ -14,7 +54,8 @@ function describeReply(reply: PlannerReply) {
     if (reply.kind === "proposal") {
         const stops = reply.trip.stops.map((stop) => stop.name).join(" → ");
         const { deadline, minutesLate } = reply.schedule;
-        return `Proposed ${stops}${deadline ? `, ${minutesLate} min late` : ""}`;
+        const unverified = reply.unverified.length > 0 ? ` (couldn't confirm: ${reply.unverified.join(", ")})` : "";
+        return `Proposed ${stops}${deadline ? `, ${minutesLate} min late` : ""}${unverified}`;
     }
     return `Fell back: ${reply.reason}`;
 }
