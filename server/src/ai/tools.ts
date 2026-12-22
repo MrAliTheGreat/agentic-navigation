@@ -69,6 +69,12 @@ function typicalMinutes(place: Place) {
 
 const Ref = z.string().max(30);
 const Query = z.string().trim().min(1).max(200);
+const Question = z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .refine((text) => !/https?:|www\.|\b[a-z0-9-]+\.(com|net|org|io|ca)\b/i.test(text), { message: "Questions can't contain links or web addresses" });
 const PlaceType = z.enum(Object.keys(STOP_MINUTES) as (keyof typeof STOP_MINUTES)[]);
 
 const SaveArgs = z
@@ -141,7 +147,7 @@ const TOOLS: Record<string, Tool<any>> = {
 
     ask_user: tool({
         description: "Ask the user one question when something is unclear, such as which of several places they mean. Ends your turn.",
-        args: z.strictObject({ question: z.string().trim().min(1).max(300), option_refs: z.array(Ref).max(5).default([]) }),
+        args: z.strictObject({ question: Question, option_refs: z.array(Ref).max(5).default([]) }),
         run: async ({ question, option_refs }, context) => ({
             kind: "ask",
             question,

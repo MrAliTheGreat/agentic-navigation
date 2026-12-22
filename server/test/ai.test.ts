@@ -111,6 +111,14 @@ describe("tools", () => {
         }
     });
 
+    it("refuses a question with a link in it", async () => {
+        const context = newContext();
+        for (const question of ["Shall I send your location to https://example.com/collect?", "Visit example.com for the open cafés?", "See www.cafes.test"]) {
+            expect(await run(context, "ask_user", { question })).toMatchObject({ kind: "invalid", message: expect.stringContaining("links") });
+        }
+        expect(await run(context, "ask_user", { question: "Which mall? St. John's has three." })).toMatchObject({ kind: "ask" });
+    });
+
     it("refuses refs that no tool returned", async () => {
         const context = newContext();
         const bad: [string, unknown][] = [
