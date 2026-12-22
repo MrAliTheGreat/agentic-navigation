@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="722" viewBox="0 0 1200 722" role="img" aria-labelledby="title summary">
+    <title id="title">How one trip request flows through the system</title>
+    <desc id="summary">Three lanes: browser, our server and Google. The user asks for a trip, the API checks the request, Gemini decides on a tool, the server runs it and repeats until the trip is ready, the server calculates the times, the user confirms, the trip is saved in PostgreSQL and live navigation starts. If something is unclear, the user gets a question. If the AI fails, the user plans without it, through the same API and route finder, around the AI planner.</desc>
+    <style>
+        text { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 16px; fill: #1f2933; }
+        .headline { font-size: 24px; font-weight: 700; text-anchor: middle; }
+        .user-text { fill: #975a16; }
+        .server-text { fill: #276749; }
+        .ai-text { fill: #2b6cb0; }
+        .lane-name { font-size: 20px; font-weight: 700; text-anchor: middle; }
+        .lane-trust { font-size: 15px; text-anchor: middle; }
+        .browser-lane { fill: #fdf6e3; }
+        .server-lane { fill: #ebf8ef; }
+        .google-lane { fill: #ebf4fd; }
+        .planner { fill: #d3efdb; }
+        .browser-step { fill: #975a16; }
+        .server-step { fill: #276749; }
+        .step-name { font-size: 21px; font-weight: 700; fill: #ffffff; }
+        .step-text { fill: #ffffff; }
+        .number { font-size: 17px; font-weight: 700; text-anchor: middle; }
+        .route { fill: none; stroke: #1f2933; stroke-width: 6; }
+        .repeat { fill: none; stroke: #1f2933; stroke-width: 3; }
+        .helper-box { fill: #ffffff; stroke: #38a169; stroke-width: 1.5; }
+        .google-box { fill: #ffffff; stroke: #3b82c4; stroke-width: 1.5; }
+        .call { fill: none; stroke: #3b82c4; stroke-width: 1.5; }
+        .detour-box { fill: #ffffff; stroke: #829ab1; stroke-width: 1.5; stroke-dasharray: 5 5; }
+        .detour { fill: none; stroke: #829ab1; stroke-width: 1.5; stroke-dasharray: 5 5; }
+        .name { font-size: 17px; font-weight: 700; text-anchor: middle; }
+        .note { font-size: 15px; fill: #52606d; }
+        .center { text-anchor: middle; }
+        .end { text-anchor: end; }
+        .folder-tag { fill: #ffffff; stroke: #9aa5b1; }
+        .folder { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; fill: #3e4c59; text-anchor: middle; }
+    </style>
+    <defs>
+        <marker id="route-tip" markerUnits="userSpaceOnUse" markerWidth="18" markerHeight="20" refX="1" refY="10" orient="auto">
+            <path d="M0 0 L18 10 L0 20 z" fill="#1f2933"/>
+        </marker>
+        <marker id="repeat-tip" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="1" refY="6" orient="auto">
+            <path d="M0 0 L12 6 L0 12 z" fill="#1f2933"/>
+        </marker>
+        <marker id="call-tip" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="10" refX="1" refY="5" orient="auto-start-reverse">
+            <path d="M0 0 L11 5 L0 10 z" fill="#3b82c4"/>
+        </marker>
+        <marker id="detour-tip" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="10" refX="1" refY="5" orient="auto">
+            <path d="M0 0 L11 5 L0 10 z" fill="#829ab1"/>
+        </marker>
+    </defs>
+
+    <rect width="1200" height="722" rx="16" fill="#ffffff"/>
+    <text class="headline" x="600" y="48"><tspan class="ai-text">The AI picks each step.</tspan> <tspan class="server-text">Our server checks and runs it.</tspan> <tspan class="user-text">The user confirms.</tspan></text>
+
+    <g id="lanes">
+        <rect class="browser-lane" x="20" y="76" width="1160" height="136" rx="12"/>
+        <text class="lane-name user-text" transform="translate(48 144) rotate(-90)">Browser</text>
+        <text class="lane-trust user-text" transform="translate(69 144) rotate(-90)">not trusted</text>
+
+        <rect class="server-lane" x="20" y="256" width="1160" height="292" rx="12"/>
+        <text class="lane-name server-text" transform="translate(48 402) rotate(-90)">Our server</text>
+        <text class="lane-trust server-text" transform="translate(69 402) rotate(-90)">trusted</text>
+
+        <rect class="google-lane" x="20" y="594" width="1160" height="108" rx="12"/>
+        <text class="lane-name ai-text" transform="translate(48 648) rotate(-90)">Google</text>
+        <text class="lane-trust ai-text" transform="translate(69 648) rotate(-90)">not trusted</text>
+
+        <rect class="planner" x="312" y="268" width="636" height="184" rx="12"/>
+        <text class="name server-text" x="855" y="428">AI planner</text>
+    </g>
+
+    <g id="detours">
+        <path class="detour" d="M405 278 V207" marker-end="url(#detour-tip)"/>
+        <path class="detour" d="M347 196 V227 Q347 237 337 237 H240 Q230 237 230 247 V267" marker-end="url(#detour-tip)"/>
+        <path class="detour" d="M180 390 V490 Q180 500 190 500 H535" marker-end="url(#detour-tip)"/>
+        <path class="detour" d="M714 500 H1070 Q1080 500 1080 490 V401" marker-end="url(#detour-tip)"/>
+        <text class="note" x="196" y="490">without AI</text>
+        <text class="note" x="771" y="490">user saves the trip</text>
+        <rect class="detour-box" x="321" y="92" width="168" height="104" rx="10"/>
+        <text class="name" x="405" y="126">Plan it yourself</text>
+        <text class="note center" x="405" y="154">if the AI fails,</text>
+        <text class="note center" x="405" y="175">user picks places</text>
+
+        <path class="detour" d="M630 278 V207" marker-end="url(#detour-tip)"/>
+        <rect class="detour-box" x="546" y="92" width="168" height="104" rx="10"/>
+        <text class="name" x="630" y="126">Question</text>
+        <text class="note center" x="630" y="154">if it's unclear,</text>
+        <text class="note center" x="630" y="175">then back to 1</text>
+    </g>
+
+    <g id="helpers">
+        <path class="call" d="M405 401 V597" marker-start="url(#call-tip)" marker-end="url(#call-tip)"/>
+        <text class="note end" x="395" y="577">no coordinates</text>
+        <path class="call" d="M630 401 V459" marker-start="url(#call-tip)" marker-end="url(#call-tip)"/>
+        <path class="call" d="M630 541 V597" marker-start="url(#call-tip)" marker-end="url(#call-tip)"/>
+        <text class="note" x="640" y="577">no API key</text>
+
+        <rect class="helper-box" x="546" y="470" width="168" height="60" rx="10"/>
+        <text class="name" x="630" y="491">Route finder</text>
+        <text class="note center" x="630" y="511">places and routes</text>
+
+        <rect class="google-box" x="321" y="608" width="168" height="80" rx="10"/>
+        <text class="name" x="405" y="642">Gemini</text>
+        <text class="note center" x="405" y="668">picks from 6 tools</text>
+
+        <rect class="google-box" x="546" y="608" width="168" height="80" rx="10"/>
+        <text class="name" x="630" y="642">Google Maps</text>
+        <text class="note center" x="630" y="668">or simulated data</text>
+
+        <text class="note" x="771" y="643">The page loads its map straight from Google,</text>
+        <text class="note" x="771" y="664">with a restricted browser key.</text>
+    </g>
+
+    <g id="main-route">
+        <path class="route" d="M180 196 V260" marker-end="url(#route-tip)"/>
+        <path class="route" d="M264 334 H303" marker-end="url(#route-tip)"/>
+        <path class="route" d="M489 334 H528" marker-end="url(#route-tip)"/>
+        <path class="route" d="M714 334 H753" marker-end="url(#route-tip)"/>
+        <path class="route" d="M855 278 V214" marker-end="url(#route-tip)"/>
+        <text class="note" x="871" y="241">proposal</text>
+        <path class="route" d="M939 144 H952 Q962 144 962 154 V324 Q962 334 972 334 H978" marker-end="url(#route-tip)"/>
+        <path class="route" d="M1080 278 V214" marker-end="url(#route-tip)"/>
+        <path class="repeat" d="M578 390 V410 Q578 420 568 420 H467 Q457 420 457 410 V402" marker-end="url(#repeat-tip)"/>
+        <text class="note center" x="517" y="441">repeat until ready</text>
+    </g>
+
+    <g id="steps">
+        <rect class="browser-step" x="96" y="92" width="168" height="104" rx="10"/>
+        <circle cx="123" cy="121" r="14" fill="#ffffff"/>
+        <text class="number user-text" x="123" y="127">1</text>
+        <text class="step-name" x="146" y="128">Ask</text>
+        <text class="step-text" x="110" y="159">User types a</text>
+        <text class="step-text" x="110" y="181">trip request</text>
+
+        <rect class="server-step" x="96" y="278" width="168" height="112" rx="10"/>
+        <circle cx="123" cy="307" r="14" fill="#ffffff"/>
+        <text class="number server-text" x="123" y="313">2</text>
+        <text class="step-name" x="146" y="314">Check</text>
+        <text class="step-text" x="110" y="345">API: session,</text>
+        <text class="step-text" x="110" y="367">limits and input</text>
+
+        <rect class="server-step" x="321" y="278" width="168" height="112" rx="10"/>
+        <circle cx="348" cy="307" r="14" fill="#ffffff"/>
+        <text class="number server-text" x="348" y="313">3</text>
+        <text class="step-name" x="371" y="314">Decide</text>
+        <text class="step-text" x="335" y="345">asks Gemini</text>
+        <text class="step-text" x="335" y="367">what to do next</text>
+
+        <rect class="server-step" x="546" y="278" width="168" height="112" rx="10"/>
+        <circle cx="573" cy="307" r="14" fill="#ffffff"/>
+        <text class="number server-text" x="573" y="313">4</text>
+        <text class="step-name" x="596" y="314">Run</text>
+        <text class="step-text" x="560" y="345">checks the tool</text>
+        <text class="step-text" x="560" y="367">and runs it</text>
+
+        <rect class="server-step" x="771" y="278" width="168" height="112" rx="10"/>
+        <circle cx="798" cy="307" r="14" fill="#ffffff"/>
+        <text class="number server-text" x="798" y="313">5</text>
+        <text class="step-name" x="821" y="314">Calculate</text>
+        <text class="step-text" x="785" y="345">arrival time</text>
+        <text class="step-text" x="785" y="367">and deadline</text>
+
+        <rect class="browser-step" x="771" y="92" width="168" height="104" rx="10"/>
+        <circle cx="798" cy="121" r="14" fill="#ffffff"/>
+        <text class="number user-text" x="798" y="127">6</text>
+        <text class="step-name" x="821" y="128">Confirm</text>
+        <text class="step-text" x="785" y="159">User reviews</text>
+        <text class="step-text" x="785" y="181">the trip</text>
+
+        <rect class="server-step" x="996" y="278" width="168" height="112" rx="10"/>
+        <circle cx="1023" cy="307" r="14" fill="#ffffff"/>
+        <text class="number server-text" x="1023" y="313">7</text>
+        <text class="step-name" x="1046" y="314">Save</text>
+        <text class="step-text" x="1010" y="345">PostgreSQL:</text>
+        <text class="step-text" x="1010" y="367">trips, AI traces</text>
+
+        <rect class="browser-step" x="996" y="92" width="168" height="104" rx="10"/>
+        <circle cx="1023" cy="121" r="14" fill="#ffffff"/>
+        <text class="number user-text" x="1023" y="127">8</text>
+        <text class="step-name" x="1046" y="128">Drive</text>
+        <text class="step-text" x="1010" y="159">live navigation</text>
+        <text class="step-text" x="1010" y="181">and rerouting</text>
+    </g>
+
+    <g id="folders">
+        <rect class="folder-tag" x="84" y="201" width="76" height="22" rx="11"/>
+        <text class="folder" x="122" y="216">web/src/</text>
+        <rect class="folder-tag" x="84" y="537" width="100" height="22" rx="11"/>
+        <text class="folder" x="134" y="552">server/src/</text>
+        <rect class="folder-tag" x="202" y="379" width="54" height="22" rx="11"/>
+        <text class="folder" x="229" y="394">http/</text>
+        <rect class="folder-tag" x="896" y="441" width="40" height="22" rx="11"/>
+        <text class="folder" x="916" y="456">ai/</text>
+        <rect class="folder-tag" x="1116" y="379" width="40" height="22" rx="11"/>
+        <text class="folder" x="1136" y="394">db/</text>
+        <rect class="folder-tag" x="652" y="519" width="54" height="22" rx="11"/>
+        <text class="folder" x="679" y="534">maps/</text>
+    </g>
+</svg>
